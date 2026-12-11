@@ -20,6 +20,9 @@ Stages T0 and T1 must be testable on rungs 1 to 3. Nothing before T2 may depend 
 | d3 | HMRC Developer Hub sandbox, with dummy test users | 2 | HMRC Developer Hub terms of use; sandbox credentials work only in the sandbox; a sandbox application unused for 12 months is deleted | None: test users are dummy IDs | Submission-format cases for the fallback slice (tag mtd-format). Nothing is filed |
 | d4 | Synthetic ledgers, bank feeds and invoices from our own rule-based generator, shaped by d1 and public UK bookkeeping conventions, not by Xero API data | 3 | Own | None | All T1 input cases: bookkeeping, reconciliation, year-end adjustments, planted errors. To be generated at T1; nothing exists yet |
 | d5 | Partner practice's closed client files (PARTNER.md, stage 0) | 4 | Written data processing agreement and DPIA required; neither is in place, and no data moves before both | Yes. The practice, as controller, records the lawful basis | Golden set and holdout, from T2 |
+| d6 | Worked examples and rules on GOV.UK: VAT registration, Marginal Relief limits, director's loans | 1 | Open Government Licence v3.0 | None | Found cases 001 to 003 and 007, with the official answer |
+| d7 | Public Companies House records of three real companies: next accounts date and due date | 1 | Public register; Companies House sets no rules on how register information is used | None: company-level dates only | Found cases 004 to 006, with the official due date |
+| d8 | Five sample accounts in inline XBRL from the open-source ixbrl-parse test set, copied to data/found | 1 | MIT | None: the company names are made up by that project | Found cases 008 to 012: does a filed balance sheet add up |
 
 ## What the research changed
 

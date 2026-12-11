@@ -65,6 +65,22 @@ python3 scripts/run_code_cases.py                                   # the code f
 python3 scripts/run_tools_baseline.py --goal-dir goals/ai-accountant-e2e   # which cases code alone solves
 ```
 
+## The accountant's mobile app
+
+A single-page app for a phone. A reviewer opens each prepared step of a year-end pack, checks the figures and approves it or raises a query. Three views: Pack, Evidence and Limits.
+
+```bash
+python3 apps/accountant/build.py            # writes apps/accountant/dist/index.html, one self-contained page
+python3 apps/accountant/server.py           # http://127.0.0.1:8200, add --host 0.0.0.0 to open it from a phone
+python3 scripts/test_all.py                 # every check at once, in parallel
+```
+
+- Every figure is computed by `lib/accounting.py` at build or request time. The page calculates nothing.
+- 16 of the 18 steps are prepared by code. Two need a model and are shown as waiting.
+- The Evidence view runs found data through the same tools: GOV.UK worked examples, public Companies House records and sample filed accounts. Sources and licences are in `goals/ai-accountant-e2e/DATA.md`.
+- Approvals and queries are kept in the browser only. Nothing is filed and no client is contacted.
+- UI rules (tap target size, font floor, contrast, no sideways scroll, labelled controls, described charts) are in `catalog/uiux.json` and checked by `scripts/check_ui.py` in a phone-sized Chrome window. The browser checks need Playwright and Chrome.
+
 ## Run the T1 spike
 
 Needs Python 3 and any server that speaks the OpenAI-compatible chat API in front of an open model (for example vLLM, llama.cpp server or Ollama). No package to install.

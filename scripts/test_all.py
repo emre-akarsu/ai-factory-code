@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Run every local check at once: cases, tools, found data, gates, config, API under load, and the UI in a browser.
+
+Jobs run in parallel as separate processes against one local server.
+"""
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PY = sys.executable
+GOAL = "goals/ai-accountant-e2e"
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def main():
+    built = subprocess.run([PY, "apps/accountant/build.py"], cwd=ROOT, capture_output=True, text=True)
+    print(built.stdout.strip() or built.stderr.strip())
+    port = free_port()
+    server = subprocess.Popen([PY, "apps/accountant/server.py", "--port", str(port)], cwd=ROOT, stdout=subprocess.DEVNULL)
+    url = f"http://127.0.0.1:{port}/"
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    jobs = {  # name: (command, exit code that counts as right)
+        "code_cases": ([PY, "scripts/run_code_cases.py"], 0),
+        "tools_baseline": ([PY, "scripts/run_tools_baseline.py", "--goal-dir", GOAL], 0),
+        "found_data": ([PY, "scripts/run_found_data.py", "--goal-dir", GOAL], 0),
+        "gate_accountant_T0": ([PY, "scripts/check_stage.py", "--goal-dir", GOAL, "--stage", "T0"], 0),
+        "gate_code_factory_T0_waits_for_owner": ([PY, "scripts/check_stage.py", "--goal-dir", "goals/code-factory", "--stage", "T0"], 1),
+        "config": ([PY, "scripts/factory.py", "validate", "products/ai-accountant/product.json"], 0),
+        "ui_static": ([PY, "scripts/check_ui.py", "--static", "apps/accountant/dist/index.html"], 0),
+        "api_under_load": ([PY, "scripts/test_api.py", "--url", url], 0),
+        "ui_light_and_flows": ([PY, "scripts/check_ui.py", "--url", url, "--scheme", "light", "--flows"], 0),
+        "ui_dark": ([PY, "scripts/check_ui.py", "--url", url, "--scheme", "dark"], 0),
+    }
+
+    def run(item):
+        name, (cmd, want) = item
+        start = time.time()
+        out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        lines = [l for l in (out.stdout + out.stderr).splitlines() if l.strip() and not l.startswith(("[agent-proxy]", "- ", "If you", "Allowed", "Use the"))]
+        fails = [l for l in lines if "status=fail" in l or "passed=false" in l or "Traceback" in l]
+        return name, out.returncode == want, time.time() - start, lines[-1] if lines else "", fails
+
+    start = time.time()
+    try:
+        with ThreadPoolExecutor(len(jobs)) as pool:
+            results = list(pool.map(run, jobs.items()))
+    finally:
+        server.terminate()
+    bad = 0
+    for name, ok, secs, last, fails in results:
+        bad += not ok
+        print(f"job={name} status={'pass' if ok else 'fail'} secs={secs:.1f} last=\"{last[:110]}\"")
+        if not ok:
+            for line in fails[:5]:
+                print(f"  {line[:160]}")
+    print(f"test_all jobs={len(results)} parallel={len(jobs)} cores={os.cpu_count()} failed={bad} wall_secs={time.time() - start:.1f}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

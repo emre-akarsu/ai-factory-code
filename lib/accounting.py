@@ -136,8 +136,10 @@ def directors_loan(inp, facts):
             "company_costs_paid_by_director": -1, "dividend_declared_and_credited": -1}
     balance = d(inp.get("opening_balance", 0)) + sum(owes[m["kind"]] * d(m["amount"]) for m in inp["movements"])
     side = "director_owes_company" if balance >= 0 else "company_owes_director"
+    end = period(facts)[1]
     return {"closing_balance": {side: money(abs(balance))}, "decision_left_to": "reviewer",
-            "repay_by_to_avoid_charge": (add_months(period(facts)[1], 9) + dt.timedelta(days=1)).isoformat()}
+            "nine_months_after_period_end": add_months(end, 9).isoformat(),
+            "tax_on_unpaid_loan_due": (add_months(end, 9) + dt.timedelta(days=1)).isoformat()}
 
 
 def dividend_check(inp, facts):
@@ -166,9 +168,10 @@ def corporation_tax(inp, facts):
     else:
         relief = (upper - ttp) * fraction.numerator / fraction.denominator
         out.update(corporation_tax=money(ttp * d(rates["main_rate"]) - relief), marginal_relief=money(relief))
-    end = period(facts)[1]
-    out["payment_due"] = (add_months(end, 9) + dt.timedelta(days=1)).isoformat()
-    out["return_due"] = add_months(end, 12).isoformat()
+    if "period" in facts:
+        end = period(facts)[1]
+        out["payment_due"] = (add_months(end, 9) + dt.timedelta(days=1)).isoformat()
+        out["return_due"] = add_months(end, 12).isoformat()
     return out
 
 
@@ -204,7 +207,12 @@ def filing_deadlines(inp, facts):
 
 
 def vat_threshold(inp, facts):
-    for row in inp["rolling_12_month_taxable_turnover"]:
+    ahead = inp.get("expected_in_next_30_days")
+    if ahead and d(ahead["amount"]) > d(inp["threshold"]):
+        seen = day(ahead["date"])
+        return {"must_register": True, "rule": "next_30_days", "notify_by": (seen + dt.timedelta(days=29)).isoformat(),
+                "effective_date": seen.isoformat()}
+    for row in inp.get("rolling_12_month_taxable_turnover", []):
         if d(row["total"]) > d(inp["threshold"]):
             month_end = day(row["month_end"])
             first_next = add_months(month_end.replace(day=1), 2)
@@ -213,7 +221,30 @@ def vat_threshold(inp, facts):
     return {"must_register": False}
 
 
-TOOLS = {f.__name__: f for f in (bank_reconciliation, duplicate_bills, capital_or_revenue, depreciation, prepayments,
+def balance_sheet_check(inp, facts):
+    """Does a filed balance sheet add up? Checks only what the figures given allow."""
+    f = {k: (None if v is None else d(v)) for k, v in inp["filed"].items()}
+    issues, run = [], 0
+    recomputed = None
+    if None not in (f.get("current_assets"), f.get("creditors_within_one_year"), f.get("net_current_assets")):
+        run += 1
+        recomputed = f["current_assets"] - f["creditors_within_one_year"]
+        if abs(recomputed - f["net_current_assets"]) >= 1:
+            issues.append("net_current_assets_sign" if abs(recomputed + f["net_current_assets"]) < 1 else "net_current_assets")
+    if None not in (f.get("fixed_assets"), f.get("net_current_assets"), f.get("total_assets_less_current_liabilities")) and not issues:
+        run += 1
+        total = f["fixed_assets"] + (f.get("called_up_share_capital_not_paid") or 0) + f["net_current_assets"]
+        if abs(total - f["total_assets_less_current_liabilities"]) >= 1:
+            issues.append("total_assets_less_current_liabilities")
+    if None not in (f.get("net_assets"), f.get("capital_and_reserves")):
+        run += 1
+        if abs(f["net_assets"] - f["capital_and_reserves"]) >= 1:
+            issues.append("capital_and_reserves")
+    return {"checks_run": run, "adds_up": run > 0 and not issues, "issues": issues,
+            "recomputed_net_current_assets": None if recomputed is None else money(recomputed)}
+
+
+TOOLS = {f.__name__: f for f in (balance_sheet_check, bank_reconciliation, duplicate_bills, capital_or_revenue, depreciation, prepayments,
                                  accruals, revenue_cut_off, directors_loan, dividend_check, corporation_tax,
                                  micro_balance_sheet, company_size, filing_deadlines, vat_threshold)}
 BY_TASK = {"bank_reconciliation": "bank_reconciliation", "review_purchase_ledger": "duplicate_bills",
@@ -221,7 +252,8 @@ BY_TASK = {"bank_reconciliation": "bank_reconciliation", "review_purchase_ledger
            "revenue_cut_off": "revenue_cut_off", "directors_loan_account": "directors_loan",
            "record_dividend": "dividend_check", "corporation_tax_computation": "corporation_tax",
            "micro_entity_balance_sheet": "micro_balance_sheet", "company_size": "company_size",
-           "filing_deadlines": "filing_deadlines", "vat_registration_check": "vat_threshold"}
+           "filing_deadlines": "filing_deadlines", "vat_registration_check": "vat_threshold",
+           "balance_sheet_check": "balance_sheet_check"}
 
 
 def pick_tool(inp):

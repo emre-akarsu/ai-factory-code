@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 .venv/
 goals/*/negative/results.jsonl
+apps/*/dist/
+goals/*/evals/results.found.jsonl

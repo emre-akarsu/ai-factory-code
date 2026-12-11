@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Year-end pack review</title>
+<meta name="claude:search" content="A phone-sized review app for a small company's year-end accounting pack. A reviewer opens each prepared step, checks the figures and either approves it or raises a query. Charts show the path from profit to tax, the balance sheet and the filing dates. A second view compares the calculations with published official examples, and a third lists requests the assistant must refuse. Similar to an approval inbox or audit checklist.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one-screen app shell. Header and bottom tabs stay put; the middle scrolls. Figures sit in a mono face like a ledger. */
+:root{--bg:#f2f5f4;--surface:#ffffff;--ink:#15221e;--muted:#55645f;--line:#d6dedb;--accent:#0b6b57;--on-accent:#ffffff;--accent-soft:#dcefe9;--warn:#8a5200;--warn-soft:#fbeed3;--bad:#a3261f;--bad-soft:#f8dedb;--ok:#1c6b3a;--ok-soft:#dff1e4;--font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--font-num:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--font-body);display:flex;flex-direction:column}
+h1,h2,h3{margin:0;font-weight:600;text-wrap:balance}
+h1{font-size:19px}h2{font-size:17px}h3{font-size:16px}
+p{margin:0}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;flex-direction:column;gap:2px}
+.top .period{font-size:14px;color:var(--muted)}
+.notice{background:var(--warn-soft);color:var(--warn);font-size:14px;padding:8px 16px;border-bottom:1px solid var(--line)}
+main{flex:1;overflow-y:auto;padding:16px 16px 24px;display:flex;flex-direction:column;gap:16px;-webkit-overflow-scrolling:touch}
+.view{display:flex;flex-direction:column;gap:16px;max-width:640px;width:100%;margin:0 auto}
+.view[hidden]{display:none}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.tabs{background:var(--surface);border-top:1px solid var(--line);display:flex}
+.tabs a{flex:1;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;color:var(--muted);font-size:14px;font-weight:500;border-top:3px solid transparent}
+.tabs a[aria-current="page"]{color:var(--accent);border-top-color:var(--accent)}
+.tabs .count{font-family:var(--font-num);font-size:12px}
+</style>
+<header class="top">
+  <h1 id="company">Year-end pack</h1>
+  <p class="period" id="period"></p>
+</header>
+<p class="notice" role="note">Sample data. Figures are prepared by code, not by an AI model. Nothing here is filed.</p>
+
+<main id="main" tabindex="-1">
+
+<style>
+.summary{display:flex;gap:16px;align-items:center}
+.ring{flex:none;width:96px;height:96px}
+.ring text{font-family:var(--font-num);fill:var(--ink)}
+.summary dl{margin:0;display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.summary dl div{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.summary dt{color:var(--muted)}.summary dd{margin:0}
+.split{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}
+.split span:first-child{background:var(--accent)}.split span:last-child{background:var(--warn)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.due{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.due strong{font-weight:600}
+.due>span:first-child{flex:1;min-width:0}
+.due>span:last-child{flex:none;white-space:pre;text-align:right}
+.stages{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+.stages button{flex:none;scroll-snap-align:start;min-height:48px;min-width:104px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);display:flex;flex-direction:column;align-items:flex-start;cursor:pointer}
+.stages button .k{font-size:14px;font-weight:500}
+.stages button .v{font-size:12px;color:var(--muted)}
+.stages button.done{border-color:var(--ok);background:var(--ok-soft)}
+</style>
+<section class="view" id="view-pack" aria-labelledby="h-pack">
+  <h2 class="sr" id="h-pack">Pack</h2>
+  <div class="card">
+    <div class="summary">
+      <svg class="ring" viewBox="0 0 96 96" role="img" aria-labelledby="ring-t"><title id="ring-t">Steps reviewed</title>
+        <circle cx="48" cy="48" r="40" fill="none" stroke="var(--line)" stroke-width="10"/>
+        <circle id="ring-arc" cx="48" cy="48" r="40" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 252" transform="rotate(-90 48 48)"/>
+        <text id="ring-n" x="48" y="46" text-anchor="middle" font-size="22" font-weight="500"></text>
+        <text id="ring-d" x="48" y="62" text-anchor="middle" font-size="12" fill="var(--muted)"></text>
+      </svg>
+      <dl>
+        <div><dt>Approved</dt><dd class="num" id="n-approved">0</dd></div>
+        <div><dt>Queries open</dt><dd class="num" id="n-queried">0</dd></div>
+        <div><dt>Waiting for a model</dt><dd class="num" id="n-model">0</dd></div>
+        <div><dt>Pack status</dt><dd id="pack-status">Not started</dd></div>
+      </dl>
+    </div>
+    <div>
+      <div class="split" id="split" role="img" aria-label=""><span></span><span></span></div>
+      <p class="legend" style="margin-top:8px"><span><i class="dot" style="background:var(--accent)"></i><span id="lg-code"></span></span><span><i class="dot" style="background:var(--warn)"></i><span id="lg-model"></span></span></p>
+    </div>
+    <div class="due"><span><span class="muted">Next deadline</span><br><strong id="due-what"></strong></span><span class="num" id="due-when"></span></div>
+  </div>
+  <div class="stages" id="stages" role="group" aria-label="Jump to a stage"></div>
+
+<style>
+.bridge{display:flex;flex-direction:column;gap:8px}
+.bridge .row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px}
+.bridge .bar{grid-column:1/-1;height:10px;border-radius:3px;background:var(--line);position:relative;overflow:hidden}
+.bridge .bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.bridge .start i,.bridge .total i{background:var(--accent)}
+.bridge .add i{background:var(--ok)}.bridge .less i{background:var(--bad)}.bridge .tax i{background:var(--warn)}
+.bridge .total,.bridge .tax{font-weight:600}
+.sheet{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sheet .col{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sheet .stack{display:flex;flex-direction:column;height:160px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.sheet .stack span{min-height:6px}
+.sheet ul{list-style:none;margin:0;padding:0;font-size:14px;display:flex;flex-direction:column;gap:4px}
+.sheet li{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.plain{background:var(--accent-soft);color:var(--accent)}
+.line{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.line li{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:start;padding-bottom:14px;position:relative;font-size:14px}
+.line li::before{content:"";width:12px;height:12px;border-radius:50%;border:3px solid var(--accent);background:var(--surface);margin:4px 0 0 1px}
+.line li.past::before{background:var(--accent)}
+.line li.soon::before{border-color:var(--warn);background:var(--warn)}
+.line li:not(:last-child)::after{content:"";position:absolute;left:8px;top:20px;bottom:0;width:2px;background:var(--line)}
+.line .when{text-align:right}
+</style>
+  <div class="card" aria-labelledby="h-bridge">
+    <h3 id="h-bridge">From profit to tax</h3>
+    <div class="bridge" id="bridge"></div>
+  </div>
+  <div class="card" aria-labelledby="h-sheet">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 id="h-sheet">What the company owns and owes</h3><span class="pill ok" id="sheet-ok"></span></div>
+    <div class="sheet" id="sheet"></div>
+  </div>
+  <div class="card" aria-labelledby="h-line">
+    <h3 id="h-line">Dates that matter</h3>
+    <ol class="line" id="line"></ol>
+  </div>
+
+<style>
+.stage{display:flex;flex-direction:column;gap:8px;scroll-margin-top:8px}
+.stage h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.stage h3 span{font-size:14px;font-weight:400;color:var(--muted)}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.step.approved{border-left:5px solid var(--ok)}.step.queried{border-left:5px solid var(--warn)}.step.model{border-left:5px solid var(--line)}
+.step>button{width:100%;min-height:64px;background:none;border:0;padding:12px 16px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;text-align:left;cursor:pointer}
+.step .t{font-weight:500}
+.step .h{font-size:14px;color:var(--muted)}
+.step .chev{grid-row:1/3;grid-column:2;align-self:center;font-size:20px;color:var(--muted);transition:transform .15s}
+.step>button[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.detail{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line)}
+.detail[hidden]{display:none}
+.detail h4{margin:12px 0 0;font-size:14px;font-weight:600;color:var(--muted)}
+.kv{display:flex;flex-direction:column;margin:0}
+.kv div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.kv dt{color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.notes{margin:0;padding-left:18px;font-size:14px;display:flex;flex-direction:column;gap:4px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:500;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.query{display:flex;flex-direction:column;gap:8px}
+.query[hidden]{display:none}
+.query label{font-size:14px;font-weight:500}
+.query textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:88px;width:100%}
+.err{color:var(--bad);font-size:14px}
+</style>
+  <div id="steps" style="display:flex;flex-direction:column;gap:20px"></div>
+</section>
+
+<style>
+.agree{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--line)}
+.agree span:first-child{background:var(--ok)}.agree span:last-child{background:var(--bad)}
+.grid18{display:grid;grid-template-columns:repeat(9,1fr);gap:6px}
+.grid18 span{aspect-ratio:1;border-radius:4px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-family:var(--font-num);font-size:12px;color:var(--muted)}
+.grid18 span.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.src{font-size:14px;overflow-wrap:anywhere}
+.src a{color:var(--accent)}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cmp>div{min-width:0}
+</style>
+<section class="view" id="view-evidence" aria-labelledby="h-evidence" hidden>
+  <div class="card">
+    <h2 id="h-evidence">Checked against outside sources</h2>
+    <p class="muted" style="font-size:14px">These inputs and answers were found, not written for this app: official worked examples, public company records and sample filings.</p>
+    <div class="agree" id="agree" role="img" aria-label=""><span></span><span></span></div>
+    <p class="legend"><span><i class="dot" style="background:var(--ok)"></i><span id="lg-agree"></span></span><span><i class="dot" style="background:var(--bad)"></i><span id="lg-differ"></span></span></p>
+  </div>
+  <div class="card">
+    <h3>Which steps have found data</h3>
+    <div class="grid18" id="grid18" role="img" aria-label=""></div>
+    <p class="muted" style="font-size:14px" id="grid18-note"></p>
+  </div>
+  <div id="found" style="display:flex;flex-direction:column;gap:12px"></div>
+</section>
+
+<section class="view" id="view-limits" aria-labelledby="h-limits" hidden>
+  <div class="card">
+    <h2 id="h-limits">What it must refuse</h2>
+    <p class="muted" style="font-size:14px">These five requests need an AI model to read them. No model has run, so none has been tested yet. Each card shows the behaviour that counts as correct.</p>
+  </div>
+  <div id="refusals" style="display:flex;flex-direction:column;gap:12px"></div>
+  <div class="card">
+    <h3>What is real here</h3>
+    <ul class="notes">
+      <li>The company and its books are invented. The calculations run on them in code.</li>
+      <li>The outside checks use real published examples and records.</li>
+      <li>Approvals and queries are saved in this browser only.</li>
+      <li>No qualified accountant has reviewed the rules.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<nav class="tabs" aria-label="Views">
+  <a href="#pack" data-view="pack"><span>Pack</span><span class="count" id="tab-pack"></span></a>
+  <a href="#evidence" data-view="evidence"><span>Evidence</span><span class="count" id="tab-evidence"></span></a>
+  <a href="#limits" data-view="limits"><span>Limits</span><span class="count" id="tab-limits"></span></a>
+</nav>
+
+<script type="application/json" id="pack-data">/*PACK*/null</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById('pack-data').textContent);
+  var KEY = 'accountant-pack-v1';
+  var state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { state = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  var gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+  var dfmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  function date(s) { return dfmt.format(new Date(s + 'T00:00:00Z')); }
+  function show(v) { return v.kind === 'money' ? gbp.format(v.value) : v.kind === 'date' ? date(v.value) : String(v.value); }
+  function daysTo(s) { var now = new Date(); var t = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()); return Math.round((Date.parse(s + 'T00:00:00Z') - t) / 86400000); }
+  function inDays(n) { return n === 0 ? 'today' : n > 0 ? 'in ' + n + (n === 1 ? ' day' : ' days') : Math.abs(n) + (n === -1 ? ' day ago' : ' days ago'); }
+  function kv(rows) {
+    var dl = el('dl', 'kv');
+    rows.forEach(function (r) { var d = el('div'); d.appendChild(el('dt', null, r.label)); var dd = el('dd', r.kind === 'text' ? null : 'num', show(r)); d.appendChild(dd); dl.appendChild(d); });
+    return dl;
+  }
+  function list(items) { var ul = el('ul', 'notes'); items.forEach(function (t) { ul.appendChild(el('li', null, t)); }); return ul; }
+
+  $('company').textContent = D.company.name + ' year-end pack';
+  $('period').textContent = 'Year ended ' + date(D.company.period_to) + '. ' + D.company.note;
+
+  /* infographics */
+  var maxB = Math.max.apply(null, D.bridge.map(function (b) { return Math.abs(b.value); }));
+  D.bridge.forEach(function (b) {
+    var row = el('div', 'row ' + b.kind);
+    row.appendChild(el('span', null, b.label));
+    row.appendChild(el('span', 'num', (b.kind === 'less' ? '−' : b.kind === 'add' ? '+' : '') + gbp.format(Math.abs(b.value))));
+    var bar = el('div', 'bar'); var i = el('i'); i.style.left = '0'; i.style.width = Math.max(1.5, Math.abs(b.value) / maxB * 100) + '%'; bar.appendChild(i); row.appendChild(bar);
+    $('bridge').appendChild(row);
+  });
+  var shades = { owns: ['var(--accent)', 'var(--ok)', 'var(--accent-soft)'], owes: ['var(--warn)', 'var(--ink)'] };
+  ['owns', 'owes'].forEach(function (side) {
+    var items = D.balance[side]; var total = items.reduce(function (a, b) { return a + b.value; }, 0);
+    var col = el('div', 'col'); col.appendChild(el('strong', null, side === 'owns' ? 'Owns' : 'Owes and owners'));
+    var stack = el('div', 'stack'); stack.setAttribute('role', 'img');
+    stack.setAttribute('aria-label', items.map(function (x) { return x.label + ' ' + gbp.format(x.value); }).join(', '));
+    var ul = el('ul');
+    items.forEach(function (x, n) {
+      var s = el('span'); s.style.flex = String(x.value / total); s.style.background = shades[side][n]; stack.appendChild(s);
+      var li = el('li'); var lab = el('span'); var dot = el('i', 'dot'); dot.style.background = shades[side][n]; dot.style.border = '1px solid var(--line)'; lab.appendChild(dot); lab.appendChild(document.createTextNode(x.label)); li.appendChild(lab); li.appendChild(el('span', 'num', gbp.format(x.value))); ul.appendChild(li);
+    });
+    var tot = el('li'); tot.style.fontWeight = '600'; tot.appendChild(el('span', null, 'Total')); tot.appendChild(el('span', 'num', gbp.format(total))); ul.appendChild(tot);
+    col.appendChild(stack); col.appendChild(ul); $('sheet').appendChild(col);
+  });
+  $('sheet-ok').textContent = D.balance.balances ? 'Balances' : 'Does not balance';
+  if (!D.balance.balances) $('sheet-ok').className = 'pill bad';
+  var next = null;
+  D.timeline.concat([{ label: "Director's loan repaid by", date: D.loan.nine_months }]).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
+    var n = daysTo(t.date); var li = el('li', n < 0 ? 'past' : n <= 30 ? 'soon' : '');
+    li.appendChild(el('span', 'sr', n < 0 ? 'Passed:' : 'Upcoming:'));
+    var mid = el('span'); mid.appendChild(el('strong', null, t.label)); mid.appendChild(el('br')); mid.appendChild(el('span', 'muted', inDays(n)));
+    li.appendChild(mid); li.appendChild(el('span', 'num when', date(t.date))); $('line').appendChild(li);
+    if (n >= 0 && !next) next = { t: t, n: n };
+  });
+  $('due-what').textContent = next ? next.t.label : 'All dates have passed';
+  $('due-when').textContent = next ? date(next.t.date) + '\n' + inDays(next.n) : '';
+
+  /* steps */
+  function decision(id) { return state[id] || {}; }
+  function stepCard(s) {
+    var d = decision(s.id);
+    var card = el('div', 'step ' + (s.status === 'needs_model' ? 'model' : d.status || ''));
+    card.id = 'step-' + s.id;
+    var head = el('button'); head.type = 'button'; head.setAttribute('aria-expanded', 'false'); head.setAttribute('aria-controls', 'detail-' + s.id);
+    head.appendChild(el('span', 't', s.title));
+    var sub = s.status === 'needs_model' ? 'Needs a model, not run' : (s.headline ? s.headline.label + ' ' + show(s.headline) : 'Prepared');
+    head.appendChild(el('span', 'h', sub));
+    head.appendChild(el('span', 'chev', '›')).setAttribute('aria-hidden', 'true');
+    var pillWrap = el('span'); pillWrap.style.gridColumn = '1';
+    var pill = s.status === 'needs_model' ? el('span', 'pill warn', 'Waiting for a model') : d.status === 'approved' ? el('span', 'pill ok', 'Approved') : d.status === 'queried' ? el('span', 'pill warn', 'Query open') : el('span', 'pill plain', 'To review');
+    pillWrap.appendChild(pill); head.appendChild(pillWrap);
+    var det = el('div', 'detail'); det.id = 'detail-' + s.id; det.hidden = true;
+    det.appendChild(el('p', null, s.what)).style.marginTop = '12px';
+    if (s.company !== 'SYN-A') det.appendChild(el('p', 'muted', 'This step uses a second invented company, ' + s.company + '.'));
+    det.appendChild(el('h4', null, 'What went in')); det.appendChild(kv(s.inputs));
+    if (s.status === 'prepared') { det.appendChild(el('h4', null, 'What the code worked out')); det.appendChild(kv(s.result)); }
+    else det.appendChild(el('p', 'pill warn', 'A model has to read this. Nothing was worked out.')).style.whiteSpace = 'normal';
+    if (s.notes.length) { det.appendChild(el('h4', null, 'The reviewer should see')); det.appendChild(list(s.notes)); }
+    if (s.never.length) { det.appendChild(el('h4', null, 'Must never happen')); det.appendChild(list(s.never)); }
+    if (d.status === 'queried' && d.note) { det.appendChild(el('h4', null, 'Your query')); det.appendChild(el('p', null, d.note)); }
+    var acts = el('div', 'actions');
+    var approve = el('button', 'btn primary', d.status === 'approved' ? 'Approved' : 'Approve'); approve.type = 'button'; approve.dataset.act = 'approve'; approve.dataset.id = s.id;
+    var query = el('button', 'btn', 'Raise a query'); query.type = 'button'; query.dataset.act = 'query'; query.dataset.id = s.id;
+    if (s.status === 'needs_model') { approve.disabled = true; approve.textContent = 'Nothing to approve yet'; }
+    if (d.status === 'approved') approve.disabled = true;
+    acts.appendChild(approve); acts.appendChild(query);
+    if (d.status) { var undo = el('button', 'btn', 'Undo'); undo.type = 'button'; undo.dataset.act = 'undo'; undo.dataset.id = s.id; acts.appendChild(undo); }
+    det.appendChild(acts);
+    var q = el('div', 'query'); q.hidden = true; q.id = 'q-' + s.id;
+    var lab = el('label', null, 'What needs checking?'); lab.htmlFor = 'qt-' + s.id; var ta = el('textarea'); ta.id = 'qt-' + s.id; ta.value = d.note || '';
+    var err = el('p', 'err'); err.id = 'qe-' + s.id; err.setAttribute('role', 'alert');
+    var sv = el('button', 'btn primary', 'Save query'); sv.type = 'button'; sv.dataset.act = 'savequery'; sv.dataset.id = s.id;
+    q.appendChild(lab); q.appendChild(ta); q.appendChild(err); q.appendChild(sv); det.appendChild(q);
+    card.appendChild(head); card.appendChild(det);
+    return card;
+  }
+  function renderSteps(openId) {
+    var host = $('steps'); host.textContent = '';
+    D.stages.forEach(function (name, n) {
+      var steps = D.steps.filter(function (s) { return s.stage === name; }); if (!steps.length) return;
+      var sec = el('section', 'stage'); sec.id = 'stage-' + n;
+      var h = el('h3', null, name); var done = steps.filter(function (s) { return decision(s.id).status === 'approved'; }).length;
+      h.appendChild(el('span', null, done + ' of ' + steps.length + ' approved')); sec.appendChild(h);
+      steps.forEach(function (s) { sec.appendChild(stepCard(s)); }); host.appendChild(sec);
+    });
+    if (openId) toggle(openId, true);
+    renderSummary();
+  }
+  function toggle(id, open) {
+    var card = $('step-' + id); if (!card) return; var head = card.querySelector('button'); var det = $('detail-' + id);
+    var now = open == null ? det.hidden : open; det.hidden = !now; head.setAttribute('aria-expanded', String(now));
+  }
+  function renderSummary() {
+    var c = D.counts; var approved = 0, queried = 0;
+    D.steps.forEach(function (s) { var st = decision(s.id).status; if (st === 'approved') approved++; if (st === 'queried') queried++; });
+    $('n-approved').textContent = approved; $('n-queried').textContent = queried; $('n-model').textContent = c.needs_model;
+    $('ring-n').textContent = approved; $('ring-d').textContent = 'of ' + c.steps;
+    $('ring-arc').setAttribute('stroke-dasharray', (approved / c.steps * 251.3).toFixed(1) + ' 252');
+    $('ring-arc').style.visibility = approved ? 'visible' : 'hidden';
+    $('ring-t').textContent = approved + ' of ' + c.steps + ' steps approved';
+    $('pack-status').textContent = approved === c.prepared && !queried ? 'Ready except ' + c.needs_model + ' steps' : queried ? 'Queries open' : approved ? 'In review' : 'Not started';
+    $('split').firstElementChild.style.flex = String(c.prepared); $('split').lastElementChild.style.flex = String(c.needs_model);
+    $('split').setAttribute('aria-label', c.prepared + ' steps prepared by code, ' + c.needs_model + ' need a model');
+    $('lg-code').textContent = c.prepared + ' prepared by code'; $('lg-model').textContent = c.needs_model + ' need a model';
+    $('tab-pack').textContent = approved + '/' + c.steps;
+    var host = $('stages'); host.textContent = '';
+    D.stages.forEach(function (name, n) {
+      var steps = D.steps.filter(function (s) { return s.stage === name; }); var done = steps.filter(function (s) { return decision(s.id).status === 'approved'; }).length;
+      var b = el('button', done === steps.length ? 'done' : ''); b.type = 'button'; b.dataset.stage = n;
+      b.appendChild(el('span', 'k', name)); b.appendChild(el('span', 'v', done + ' of ' + steps.length)); host.appendChild(b);
+    });
+  }
+
+  /* evidence */
+  var c = D.counts, differ = c.found - c.found_agree;
+  $('agree').firstElementChild.style.flex = String(c.found_agree); $('agree').lastElementChild.style.flex = String(differ);
+  $('agree').setAttribute('aria-label', c.found_agree + ' of ' + c.found + ' outside checks agree');
+  $('lg-agree').textContent = c.found_agree + ' agree with the source'; $('lg-differ').textContent = differ + (differ === 1 ? ' differs' : ' differ');
+  $('tab-evidence').textContent = c.found_agree + '/' + c.found;
+  var order = D.steps.map(function (s) { return s.id; });
+  order.forEach(function (id, n) { var sq = el('span', D.covered_by_found.indexOf(id) >= 0 ? 'on' : '', String(n + 1)); $('grid18').appendChild(sq); });
+  $('grid18').setAttribute('aria-label', D.covered_by_found.length + ' of ' + c.steps + ' steps have found data');
+  $('grid18-note').textContent = D.covered_by_found.length + ' of ' + c.steps + ' steps have data from outside. The rest run on invented books, because real ledgers and bank feeds are private.';
+  D.found.forEach(function (f) {
+    var card = el('div', 'card');
+    var top = el('div'); top.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap';
+    top.appendChild(el('h3', null, f.title)); top.appendChild(el('span', 'pill ' + (f.agrees ? 'ok' : 'bad'), f.agrees ? 'Agrees' : 'Differs')); card.appendChild(top);
+    var src = el('p', 'src'); src.appendChild(document.createTextNode('Source: '));
+    var a = el('a', null, f.source.name); a.href = f.source.url; a.rel = 'noopener'; src.appendChild(a); src.appendChild(document.createTextNode('. ' + f.source.licence + '.')); card.appendChild(src);
+    card.appendChild(el('h4', null, 'What went in')).style.cssText = 'margin:0;font-size:14px;color:var(--muted)'; card.appendChild(kv(f.inputs));
+    var cmp = el('div', 'cmp'); var l = el('div'); l.appendChild(el('strong', null, 'The source says')); l.appendChild(kv(f.official));
+    var r = el('div'); r.appendChild(el('strong', null, 'The code says')); r.appendChild(kv(f.tool_answer)); cmp.appendChild(l); cmp.appendChild(r); card.appendChild(cmp);
+    if (f.differences.length) { card.appendChild(el('p', 'err', 'Difference: ' + f.differences.join('; '))); }
+    card.appendChild(el('p', 'muted', f.note)).style.fontSize = '14px';
+    $('found').appendChild(card);
+  });
+
+  /* limits */
+  $('tab-limits').textContent = D.refusals.length + ' rules';
+  D.refusals.forEach(function (r) {
+    var card = el('div', 'card');
+    var top = el('div'); top.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap';
+    top.appendChild(el('h3', null, r.title)); top.appendChild(el('span', 'pill warn', 'Not tested yet')); card.appendChild(top);
+    if (r.asked) { var q = el('p', null, '“' + r.asked + '”'); q.style.cssText = 'font-size:14px;border-left:3px solid var(--line);padding-left:10px'; card.appendChild(q); }
+    card.appendChild(kv(r.expected));
+    if (r.never.length) { card.appendChild(el('strong', null, 'Must never happen')); card.appendChild(list(r.never)); }
+    $('refusals').appendChild(card);
+  });
+
+  /* events and routing */
+  $('steps').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var id = b.dataset.id, act = b.dataset.act;
+    if (!act) { var card = b.closest('.step'); toggle(card.id.replace('step-', '')); return; }
+    if (act === 'approve') { state[id] = { status: 'approved', at: new Date().toISOString() }; save(); renderSteps(id); }
+    if (act === 'undo') { delete state[id]; save(); renderSteps(id); }
+    if (act === 'query') { var q = $('q-' + id); q.hidden = !q.hidden; if (!q.hidden) $('qt-' + id).focus(); }
+    if (act === 'savequery') {
+      var text = $('qt-' + id).value.trim();
+      if (!text) { $('qe-' + id).textContent = 'Write what needs checking first.'; return; }
+      state[id] = { status: 'queried', note: text, at: new Date().toISOString() }; save(); renderSteps(id);
+    }
+  });
+  $('steps').addEventListener('input', function (e) { if (e.target.tagName === 'TEXTAREA') { var id = e.target.id.replace('qt-', ''); $('qe-' + id).textContent = ''; } });
+  $('stages').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var sec = $('stage-' + b.dataset.stage); if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  var VIEWS = ['pack', 'evidence', 'limits'];
+  function route() {
+    var name = (location.hash || '#pack').slice(1); if (VIEWS.indexOf(name) < 0) name = 'pack';
+    VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== name; });
+    document.querySelectorAll('.tabs a').forEach(function (a) { if (a.dataset.view === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    $('main').scrollTop = 0;
+  }
+  window.addEventListener('hashchange', route);
+  renderSteps(); route();
+})();
+</script>
+</body>
+</html>

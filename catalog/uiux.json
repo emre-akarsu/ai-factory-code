@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "viewport": {"width": 380, "height": 780},
+ "min_tap_target_px": 44,
+ "min_font_px": 12,
+ "min_contrast": 4.5,
+ "min_contrast_large_text": 3.0,
+ "single_page_app": {"routes_by_hash": true, "reserved_route_names": ["settings", "sidebar", "customize", "upgrade", "downloads"]},
+ "allowed_hosts": ["fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com"],
+ "static_rules": ["lang", "title", "viewport_meta", "search_meta", "light_and_dark_theme", "reduced_motion", "visible_focus",
+                  "no_blocking_dialogs", "font_floor", "route_names", "allowed_hosts_only", "no_viewport_height_units", "sample_data_labelled"],
+ "browser_rules": ["no_sideways_scroll", "tap_targets", "font_floor", "contrast", "controls_labelled", "charts_described", "no_console_errors"]
+}
