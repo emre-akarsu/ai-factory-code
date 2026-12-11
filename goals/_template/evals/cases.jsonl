@@ -1,0 +1,2 @@
+{"id": "example-001", "example": true, "data": "d1", "input": "Replace this with a real input the product will receive", "expected": "Replace this with what a correct result must contain", "tags": ["happy-path"]}
+{"id": "example-002", "example": true, "data": "d1", "input": "A second real input, ideally an awkward one", "expected": "What a correct result must contain", "tags": ["edge"]}

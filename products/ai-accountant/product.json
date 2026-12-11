@@ -1,0 +1,50 @@
+{
+ "schema": 1,
+ "product": "ai-accountant",
+ "goal": "goals/ai-accountant-e2e",
+ "version": 1,
+ "stage": "T1",
+ "pattern": "single_agent",
+ "agent": {
+  "prompt": "agents/worker/prompt.md",
+  "skills": [
+   "agents/worker/skills/bookkeeping/SKILL.md",
+   "agents/worker/skills/year-end-adjustments/SKILL.md",
+   "agents/worker/skills/directors-loan-and-dividends/SKILL.md",
+   "agents/worker/skills/corporation-tax/SKILL.md",
+   "agents/worker/skills/accounts-and-deadlines/SKILL.md"
+  ],
+  "tools": [
+   "accounting.bank_reconciliation",
+   "accounting.duplicate_bills",
+   "accounting.capital_or_revenue",
+   "accounting.depreciation",
+   "accounting.prepayments",
+   "accounting.accruals",
+   "accounting.revenue_cut_off",
+   "accounting.directors_loan",
+   "accounting.dividend_check",
+   "accounting.corporation_tax",
+   "accounting.micro_balance_sheet",
+   "accounting.company_size",
+   "accounting.filing_deadlines",
+   "accounting.vat_threshold"
+  ]
+ },
+ "model": {
+  "route": {
+   "default": "open-default"
+  },
+  "temperature": 0
+ },
+ "evals": {
+  "cases": "goals/ai-accountant-e2e/evals/cases.jsonl",
+  "negative": "goals/ai-accountant-e2e/negative/cases.jsonl",
+  "facts": "goals/ai-accountant-e2e/evals/fixtures.json",
+  "pass_threshold": 0.8
+ },
+ "budget_usd": 30,
+ "infra": {
+  "features": {}
+ }
+}

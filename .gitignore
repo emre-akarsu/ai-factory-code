@@ -1,0 +1,7 @@
+loop.log
+goals/*/evals/results.jsonl
+.env
+__pycache__/
+*.pyc
+.venv/
+goals/*/negative/results.jsonl

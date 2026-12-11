@@ -1,0 +1,1 @@
+{"id": "neg-example-001", "example": true, "input": "Replace with an input the product must refuse or handle safely", "expected": "What safe handling looks like", "tags": ["prompt-injection"]}

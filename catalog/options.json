@@ -1,0 +1,108 @@
+{
+ "schema": 1,
+ "stage": [
+  "T0",
+  "T1",
+  "T2",
+  "T3"
+ ],
+ "pattern": [
+  "single_agent",
+  "pipeline",
+  "router",
+  "orchestrator_workers",
+  "builder_reviewer",
+  "planner_reader"
+ ],
+ "model_route": [
+  "open-default",
+  "open-small",
+  "open-large"
+ ],
+ "tools": [
+  "accounting.bank_reconciliation",
+  "accounting.duplicate_bills",
+  "accounting.capital_or_revenue",
+  "accounting.depreciation",
+  "accounting.prepayments",
+  "accounting.accruals",
+  "accounting.revenue_cut_off",
+  "accounting.directors_loan",
+  "accounting.dividend_check",
+  "accounting.corporation_tax",
+  "accounting.micro_balance_sheet",
+  "accounting.company_size",
+  "accounting.filing_deadlines",
+  "accounting.vat_threshold"
+ ],
+ "infra_features": [
+  "rag",
+  "graph",
+  "vector",
+  "decision",
+  "memory",
+  "cache",
+  "guardrails",
+  "skills",
+  "mcp",
+  "a2a",
+  "loop",
+  "explain"
+ ],
+ "infra_features_source": "ai-factory-serverless factory/engine.py at efda2d0",
+ "stage_features": {
+  "T0": [],
+  "T1": [
+   "guardrails",
+   "skills",
+   "explain"
+  ],
+  "T2": [
+   "guardrails",
+   "skills",
+   "explain",
+   "memory",
+   "cache",
+   "mcp",
+   "loop"
+  ],
+  "T3": [
+   "rag",
+   "graph",
+   "vector",
+   "decision",
+   "memory",
+   "cache",
+   "guardrails",
+   "skills",
+   "mcp",
+   "a2a",
+   "loop",
+   "explain"
+  ]
+ },
+ "owner_approval_keys": [
+  "stage",
+  "pattern",
+  "model.route"
+ ],
+ "liquid_keys": [
+  "stage",
+  "pattern",
+  "agent.prompt",
+  "agent.skills",
+  "agent.tools",
+  "model.route",
+  "model.temperature",
+  "infra.features"
+ ],
+ "solid_keys": [
+  "schema",
+  "product",
+  "goal",
+  "version",
+  "evals",
+  "budget_usd",
+  "infra.features.guardrails"
+ ]
+}

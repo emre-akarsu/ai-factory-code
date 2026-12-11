@@ -1,0 +1,22 @@
+{
+ "SYN-A": {
+  "type": "micro limited company",
+  "vat_registered": false,
+  "directors": 1,
+  "employees": 1,
+  "period": {
+   "from": "2025-04-01",
+   "to": "2026-03-31"
+  },
+  "associated_companies": 0,
+  "first_financial_year": false
+ },
+ "SYN-B": {
+  "type": "limited company",
+  "first_financial_year": true,
+  "period": {
+   "from": "2025-04-01",
+   "to": "2026-03-31"
+  }
+ }
+}
