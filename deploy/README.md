@@ -56,4 +56,8 @@ Nothing takes payment. A practice starts on a 30-day trial (3 clients). When the
 
 ## Every day
 
-Run `python3 scripts/admin.py --db /data/app.db daily --backups /backups` from a scheduler. It emails clients about requests still open, takes a dated backup and keeps the newest fourteen. Copy the backups off the machine.
+Run `python3 scripts/admin.py --db /data/app.db daily --backups /backups` from a scheduler. It takes a dated backup and keeps the newest fourteen. Copy the backups off the machine.
+
+Chasing no longer needs that scheduler. While it is running, the server itself looks every 15 minutes (`--chase-minutes`, 0 to turn off) for questions whose next reminder is due, by each practice's own settings, and tells the practice's staff once when a client's reminders run out. The `daily` and `send-reminders` commands still do the same run on demand; running both never sends a reminder twice, because each is timed from the last one sent. Nothing is sent while email is off.
+
+On a host that stops the server when nobody is using it (the Modal file in this folder does), the built-in run only happens while a container is awake. There, keep calling `send-reminders` from a scheduler.

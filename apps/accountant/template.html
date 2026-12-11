@@ -10,9 +10,9 @@
 <meta name="theme-color" content="#0b6b57">
 <style nonce="__NONCE__">
 /* One-screen app shell. Header and bottom tabs stay put; the middle scrolls. Figures sit in a mono face like a ledger. */
-:root{--bg:#f2f5f4;--surface:#ffffff;--ink:#15221e;--muted:#55645f;--line:#d6dedb;--accent:#0b6b57;--on-accent:#ffffff;--accent-soft:#dcefe9;--warn:#8a5200;--warn-soft:#fbeed3;--bad:#a3261f;--bad-soft:#f8dedb;--ok:#1c6b3a;--ok-soft:#dff1e4;--s1:#257de0;--s2:#f47230;--font-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524;--s1:#338ced;--s2:#e76624}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524;--s1:#338ced;--s2:#e76624}
+:root{--bg:#f2f5f4;--surface:#ffffff;--ink:#15221e;--muted:#55645f;--line:#d6dedb;--accent:#0b6b57;--on-accent:#ffffff;--accent-soft:#dcefe9;--warn:#8a5200;--warn-soft:#fbeed3;--bad:#a3261f;--bad-soft:#f8dedb;--ok:#1c6b3a;--ok-soft:#dff1e4;--s1:#257de0;--s2:#f47230;--u1:#b3261e;--u2:#e8a317;--font-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524;--s1:#338ced;--s2:#e76624;--u1:#cf4a40;--u2:#c48d2c}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524;--s1:#338ced;--s2:#e76624;--u1:#cf4a40;--u2:#c48d2c}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -57,6 +57,16 @@ main{flex:1;overflow-y:auto;padding:16px 16px 24px;-webkit-overflow-scrolling:to
 .two>*{min-width:0}
 .err{color:var(--bad);font-size:14px}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.pill.none{background:var(--bg);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}.pill svg{flex:none}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}.view .view{max-width:none}.thead,.wide-only{display:none}
+.tile.flag{border-left-width:4px}.tile.flag.bad{border-left-color:var(--bad)}.tile.flag.warn{border-left-color:var(--warn)}.tile .k{display:flex;align-items:center;gap:6px}
+.seg{display:flex;align-items:center;gap:8px;margin:0;padding:14px 0 4px;border-top:1px solid var(--line)}.seg:first-child{border-top:0;padding-top:0}
+.list.tasks>li{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"what when" "client client" "wait who" "act act";gap:6px 12px;align-items:center}
+.tasks .t-when{grid-area:when;justify-self:end}.tasks .t-what{grid-area:what;min-width:0}.tasks .t-client{grid-area:client}.tasks .t-wait{grid-area:wait;justify-self:start}.tasks .t-who{grid-area:who;justify-self:end}.tasks .t-act{grid-area:act}
+.people{display:flex;flex-direction:column;gap:4px}
+.person{display:grid;grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 2.5em;gap:10px;align-items:center;min-height:44px;background:none;border:0;border-radius:8px;padding:0 4px;text-align:left;cursor:pointer;width:100%;font:inherit;color:inherit}
+.person[aria-pressed="true"]{background:var(--accent-soft)}.person .track{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden;background:var(--bg)}.person .track i{display:block;height:100%;min-width:3px}
+.upload.over{border-color:var(--accent);background:var(--accent-soft)}
 .pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.plain{background:var(--accent-soft);color:var(--accent)}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chips button{min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:14px;font-weight:500}
@@ -134,10 +144,46 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   .tabs a[aria-current="page"]{border-left-color:var(--accent);background:var(--accent-soft)}
   main{grid-column:2;grid-row:4;padding:24px 32px 40px}
   body:has(#tabs[hidden]) main{grid-column:1/-1}
-  main>.view{max-width:1120px}
+  main>.view{max-width:1320px}
+  .wide-only{display:block}
+  .thead{display:grid;font-size:13px;font-weight:600;color:var(--muted);padding:10px 16px;border-bottom:1px solid var(--line)}
+  .list .btn{min-height:44px;padding:6px 12px;font-size:14px}
+  /* clients: a table. One row per client; the same elements stack as a card on a phone */
+  #client-table{grid-column:1/-1;order:-1;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  #client-table:not(:has(.card>.row.between)){border:0;background:none}
+  #client-table:not(:has(.card>.row.between)) .thead{display:none}
+  #client-list{gap:0}
+  #client-head,#client-list .card:has(>.row.between){display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,1.3fr) 330px;column-gap:20px;row-gap:2px;align-items:center}
+  #client-list .card:has(>.row.between){border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 16px;box-shadow:none}
+  #client-list .card:has(>.row.between):first-child{border-top:0}
+  #client-list .card.sel{box-shadow:inset 3px 0 0 var(--accent)}
+  #client-list .card p{margin:0}
+  #client-list .card>.row.between{grid-column:1;grid-row:1;justify-content:flex-start}
+  .c-dates{grid-column:1;grid-row:2}.c-docs{grid-column:2;grid-row:1}.c-onb{grid-column:2;grid-row:2}.c-tasks{grid-column:3;grid-row:1/span 2}.c-who{grid-column:4;grid-row:1/span 2}.c-act{grid-column:5;grid-row:1/span 2;justify-content:flex-end}.c-assign{grid-column:1/-1;grid-row:3}
+  main>#view-clients>#onb-card{grid-column:auto}
+  /* documents: a table */
+  #doc-head,#doc-list>li{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,2.2fr) 130px 340px;column-gap:16px;row-gap:4px;align-items:center}
+  #doc-head{padding:10px 0}
+  #doc-list>li{padding:6px 0}
+  #doc-list>li>.row.between{display:contents}
+  #doc-list>li .name{grid-column:1;grid-row:1}
+  #doc-list>li>.row.between>.pill{grid-column:3;grid-row:1;justify-self:start}
+  #doc-list>li>.small.muted{grid-column:2;grid-row:1}
+  #doc-list>li>.row:last-child{grid-column:4;grid-row:1;justify-content:flex-end;flex-wrap:nowrap}
+  #doc-list>li>span.small:not(.muted),#doc-list>li>.view{grid-column:1/-1}
+  #doc-list>li>.small.muted:only-child{grid-column:1/-1}
+  #view-upload .tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .upload{flex-direction:row;align-items:center;text-align:left;flex-wrap:wrap}.upload>p{flex:1 1 320px;margin:0}
+  /* checks: the checks on the left, the client's side on the right */
+  main>#view-checks{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}
+  /* work: figures across the top, then every task in one table */
+  main>#view-work{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  #wk-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .list.tasks>li{grid-template-columns:176px minmax(0,2.4fr) minmax(0,1.5fr) 160px minmax(0,1fr) 236px;grid-template-areas:"when what client wait who act";padding:6px 0}
+  .tasks .t-when,.tasks .t-who{justify-self:start}.tasks .t-act{justify-content:flex-end}
   main>#view-signin,main>#view-signup,main>#view-reset,main>#view-verify{max-width:460px}
-  main>#view-report,main>#view-portal,main>#view-account,main>#view-clients,main>#view-operator,#chk-list,#client-list,#po-requests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-  main>#view-report>#steps,main>#view-report>#kpis,main>#view-clients>#client-list,main>#view-portal>#po-requests,main>#view-portal>#po-approve,.span{grid-column:1/-1}
+  main>#view-report,main>#view-portal,main>#view-account,main>#view-clients,main>#view-operator,#po-requests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  main>#view-report>#steps,main>#view-report>#kpis,main>#view-portal>#po-requests,main>#view-portal>#po-approve,.span{grid-column:1/-1}
   #kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
   #steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;align-items:start}
 }
@@ -212,6 +258,36 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   </form>
 </section>
 
+<section class="view" id="view-work" aria-labelledby="h-work" hidden>
+  <h2 class="sr" id="h-work">Work</h2>
+  <div class="tiles span" id="wk-kpis"></div>
+  <div class="card" id="wk-months-card">
+    <h3>Deadlines in the next six months</h3>
+    <svg class="chart" id="wk-months" viewBox="0 0 340 150" role="img" aria-label=""></svg>
+    <p class="readout num" id="wk-months-readout"></p>
+    <details class="table"><summary>Show the figures</summary><table class="figs" id="wk-months-table"></table></details>
+  </div>
+  <div class="card" id="wk-people-card">
+    <h3>Open tasks by person</h3>
+    <p class="legend"><span><i class="dot" style="background:var(--u1)"></i>Overdue</span><span><i class="dot" style="background:var(--u2)"></i>Due in 14 days</span><span><i class="dot" style="background:var(--s1)"></i>Other open</span></p>
+    <div class="people" id="wk-people" role="group" aria-label=""></div>
+    <p class="readout num" id="wk-people-readout"></p>
+    <details class="table"><summary>Show the figures</summary><table class="figs" id="wk-people-table"></table></details>
+  </div>
+  <div class="card span">
+    <div class="row between"><h3>Tasks</h3><span class="num small" id="wk-total"></span></div>
+    <p class="small muted">Worked out from each client's records: nothing here is typed in. Sorted by date, most urgent first.</p>
+    <div class="chips" role="group" aria-label="Show" id="wk-chips">
+      <button type="button" data-wk="all" aria-pressed="true">All</button>
+      <button type="button" data-wk="mine" aria-pressed="false">Mine</button>
+      <button type="button" data-wk="client" aria-pressed="false">Waiting on clients</button>
+      <button type="button" data-wk="practice" aria-pressed="false">Waiting on us</button>
+    </div>
+    <p class="small" id="wk-email" hidden>Reminders are not being emailed: email is switched off on this server.</p>
+    <div id="wk-list"></div>
+  </div>
+</section>
+
 <section class="view" id="view-clients" aria-labelledby="h-clients" hidden>
   <h2 class="sr" id="h-clients">Clients</h2>
   <div class="card span" id="onb-card" hidden>
@@ -220,7 +296,10 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <ul class="list" id="onb-list"></ul>
     <button class="btn wide" id="b-onb-hide" type="button">Hide this list</button>
   </div>
-  <div id="client-list" class="view"></div>
+  <div id="client-table">
+    <div class="thead" id="client-head" aria-hidden="true"><span>Client</span><span>Records</span><span>Tasks</span><span>Who and by when</span><span></span></div>
+    <div id="client-list" class="view"></div>
+  </div>
   <div class="card">
     <h3>Try it with sample data</h3>
     <p class="small muted">Adds an invented company, Harbour Lane Studio Ltd, with a year of invoices, bills, bank statements and payroll, and some problems planted in them.</p>
@@ -253,6 +332,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <p class="small muted">Invoices and bills as UBL (.xml), or as a PDF or photo to check by eye. Bank statements, a payroll summary and opening balances as .csv. Or one .zip of everything.</p>
       <input class="sr" id="file" type="file" multiple accept=".xml,.csv,.zip,.pdf,.png,.jpg,.jpeg">
       <label class="btn primary" for="file" id="file-label">Choose files</label>
+      <p class="small muted wide-only">Or drop files anywhere in this box.</p>
       <p class="small" id="up-progress" role="status" aria-live="polite"></p>
     </div>
     <div id="up-result" hidden></div>
@@ -266,6 +346,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <button type="button" data-docs="attention" aria-pressed="true">Need attention</button>
       <button type="button" data-docs="all" aria-pressed="false">All</button>
     </div>
+    <div class="thead" id="doc-head" aria-hidden="true"><span>File</span><span>What it is</span><span>Status</span><span></span></div>
     <ul class="list" id="doc-list"></ul>
     <button class="btn wide" id="doc-more" type="button" hidden>Show more</button>
     <button class="btn wide" id="doc-clear" type="button" hidden>Clear rejected files from the list</button>
@@ -274,6 +355,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 
 <section class="view" id="view-checks" aria-labelledby="h-checks" hidden>
   <h2 class="sr" id="h-checks">Checks</h2>
+  <div class="col" id="chk-main">
   <div class="card">
     <div class="row between"><h3>Checks on the documents</h3><span class="pill" id="chk-status"></span></div>
     <div class="tiles">
@@ -286,6 +368,30 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <button type="button" data-checks="blocker" aria-pressed="false">Blocking</button>
       <button type="button" data-checks="ask" aria-pressed="false">To ask</button>
     </div>
+  </div>
+  <div id="chk-list" class="view"></div>
+  </div>
+  <div class="col" id="chk-side">
+  <div class="card" id="client-card">
+    <div class="row between"><h3>Ask the client</h3><span class="pill plain" id="cl-count"></span></div>
+    <div class="field"><label for="rq-template">A ready-made checklist</label><select id="rq-template"></select></div>
+    <button class="btn wide" id="b-template" type="button">Send the checklist to the client</button>
+    <form id="f-request" novalidate class="view" style="gap:12px">
+      <div class="field"><label for="rq-title">What do you need?</label><input id="rq-title" maxlength="120"></div>
+      <div class="field"><label for="rq-detail">Details, in plain words</label><textarea id="rq-detail" maxlength="1000"></textarea></div>
+      <div class="field"><label for="rq-due">Wanted by</label><input id="rq-due" type="date"></div>
+      <p class="err" id="rq-err" role="alert" hidden></p>
+      <button class="btn primary wide" type="submit">Send to the client</button>
+    </form>
+    <ul class="list" id="rq-list"></ul>
+    <h3>Invite the client</h3>
+    <ul class="list" id="cl-people"></ul>
+    <div class="field"><label for="ci-name">Client's name (optional)</label><input id="ci-name" maxlength="80" autocomplete="off"></div>
+    <div class="field"><label for="ci-email">Client's email address (optional)</label><input id="ci-email" type="email" autocomplete="off"></div>
+    <div class="check"><input id="ci-checklist" type="checkbox"><label for="ci-checklist">Have the year-end checklist waiting for them</label></div>
+    <p class="err" id="ci-err" role="alert" hidden></p>
+    <button class="btn wide" id="b-client-invite" type="button">Invite the client</button>
+    <div id="client-invite-out" hidden><p class="small muted" id="client-invite-note"></p><p class="code" id="client-invite-link"></p><p class="small muted">Or they can choose "I have an invite code" when creating an account and type this:</p><p class="code" id="client-invite-code"></p></div>
   </div>
   <div class="card" id="ob-card">
     <div class="row between"><h3>Onboarding</h3><span class="pill plain" id="ob-count"></span></div>
@@ -311,28 +417,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <div class="field"><label for="ob-clear">Clearance letter from the previous accountant</label><select id="ob-clear"><option value="not_started">Not started</option><option value="requested">Requested</option><option value="received">Received</option><option value="not_needed">Not needed</option></select></div>
     <button class="btn wide" id="b-ob-progress" type="button">Save where these stand</button>
   </div>
-  <div class="card" id="client-card">
-    <div class="row between"><h3>Ask the client</h3><span class="pill plain" id="cl-count"></span></div>
-    <div class="field"><label for="rq-template">A ready-made checklist</label><select id="rq-template"></select></div>
-    <button class="btn wide" id="b-template" type="button">Send the checklist to the client</button>
-    <form id="f-request" novalidate class="view" style="gap:12px">
-      <div class="field"><label for="rq-title">What do you need?</label><input id="rq-title" maxlength="120"></div>
-      <div class="field"><label for="rq-detail">Details, in plain words</label><textarea id="rq-detail" maxlength="1000"></textarea></div>
-      <div class="field"><label for="rq-due">Wanted by</label><input id="rq-due" type="date"></div>
-      <p class="err" id="rq-err" role="alert" hidden></p>
-      <button class="btn primary wide" type="submit">Send to the client</button>
-    </form>
-    <ul class="list" id="rq-list"></ul>
-    <h3>Invite the client</h3>
-    <ul class="list" id="cl-people"></ul>
-    <div class="field"><label for="ci-name">Client's name (optional)</label><input id="ci-name" maxlength="80" autocomplete="off"></div>
-    <div class="field"><label for="ci-email">Client's email address (optional)</label><input id="ci-email" type="email" autocomplete="off"></div>
-    <div class="check"><input id="ci-checklist" type="checkbox"><label for="ci-checklist">Have the year-end checklist waiting for them</label></div>
-    <p class="err" id="ci-err" role="alert" hidden></p>
-    <button class="btn wide" id="b-client-invite" type="button">Invite the client</button>
-    <div id="client-invite-out" hidden><p class="small muted" id="client-invite-note"></p><p class="code" id="client-invite-link"></p><p class="small muted">Or they can choose "I have an invite code" when creating an account and type this:</p><p class="code" id="client-invite-code"></p></div>
   </div>
-  <div id="chk-list" class="view"></div>
 </section>
 
 <section class="view" id="view-report" aria-labelledby="h-report" hidden>
@@ -461,6 +546,19 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <div class="field"><label for="pr-letter">Your standard engagement letter, offered when you onboard a client (optional)</label><textarea id="pr-letter" maxlength="20000"></textarea></div>
     <button class="btn wide" id="b-letter" type="button">Save the standard letter</button>
   </div>
+  <div class="card" id="chasing-card" hidden>
+    <h3>Chasing clients</h3>
+    <p class="small muted">An open question is emailed to the client again until they answer. You are told when a client answers, and when the reminders run out.</p>
+    <div class="check"><input id="ch-on" type="checkbox"><label for="ch-on">Send reminders</label></div>
+    <div class="two">
+      <div class="field"><label for="ch-every">Days between reminders</label><input id="ch-every" type="number" min="1" max="30" inputmode="numeric"></div>
+      <div class="field"><label for="ch-limit">Reminders at most</label><input id="ch-limit" type="number" min="1" max="10" inputmode="numeric"></div>
+    </div>
+    <div class="check"><input id="ch-tell" type="checkbox"><label for="ch-tell">Email the person the client is assigned to when a client answers</label></div>
+    <p class="small" id="ch-note" hidden>Email is switched off on this server, so nothing is sent yet.</p>
+    <p class="err" id="ch-err" role="alert" hidden></p>
+    <button class="btn wide" id="b-chasing" type="button">Save</button>
+  </div>
   <div class="card" id="support-card">
     <h3>Help and support</h3>
     <div id="help-list"></div>
@@ -529,6 +627,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 
 <nav class="tabs" id="tabs" aria-label="Sections" hidden>
   <a href="#portal" data-view="portal" data-for="client"><span>Home</span><span class="count" id="tab-portal"></span></a>
+  <a href="#work" data-view="work" data-for="staff"><span>Work</span><span class="count" id="tab-work"></span></a>
   <a href="#clients" data-view="clients" data-for="staff"><span>Clients</span><span class="count" id="tab-clients"></span></a>
   <a href="#upload" data-view="upload" data-for="staff"><span>Upload</span><span class="count" id="tab-upload"></span></a>
   <a href="#checks" data-view="checks" data-for="staff"><span>Checks</span><span class="count" id="tab-checks"></span></a>
@@ -597,6 +696,7 @@ function demo(method, path, body) {
   const m = path.match(/steps\/([a-z_]+)\/decision$/);
   if (path === "/api/me") return DEMO.me;
   if (path === "/api/companies" && method === "GET") return { companies: DEMO.companies, limit: 3 };
+  if (path === "/api/work") return DEMO.work;
   if (path.endsWith("/documents") && method === "GET") return { documents: DEMO.documents };
   if (path.endsWith("/pack")) return pack();
   if (path === "/api/members") return { members: [{ id: 1, email: DEMO.me.email, name: DEMO.me.name, role: "owner" }] };
@@ -611,7 +711,7 @@ function demo(method, path, body) {
 }
 
 /* ---- routes ---- */
-const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "clients", "upload", "checks", "report", "account", "portal", "operator"];
+const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "work", "clients", "upload", "checks", "report", "account", "portal", "operator"];
 async function route() {
   let r = location.hash.slice(1);
   if (r.startsWith("join-") && !DEMO && !S.me) {                // an invite link: sign-up with the code filled in and who it is from
@@ -636,6 +736,7 @@ async function route() {
   const client = S.me && S.me.role === "client";
   if (client && !["portal", "account"].includes(r)) r = "portal";
   if (S.me && !client && r === "portal") r = "clients";
+  if (client && r === "work") r = "portal";
   if (r === "operator" && !(S.me && S.me.operator)) r = S.me ? "clients" : "signin";
   if (S.me && S.me.verified === false) r = "verify";
   if (NEED_CLIENT.includes(r) && !current() && !(S.me && S.me.role === "client")) r = "clients";
@@ -650,6 +751,7 @@ async function route() {
   $("main").scrollTop = 0;
   try {
     if (r === "clients") await loadClients();
+    if (r === "work") await loadWork();
     if (r === "reset") { $("f-reset-set").hidden = true; $("f-reset-ask").hidden = false; }
     if (r === "upload") await loadDocs();
     if (r === "checks" || r === "report") await loadPack();
@@ -677,6 +779,7 @@ function header() {
   if (DEMO) n.textContent = "Demo with sample data for an invented company. Sign-in and uploads work on the self-hosted server. Figures come from fixed rules, not an AI model. Nothing is filed.";
 }
 function tabs() {
+  $("tab-work").textContent = S.work && S.work.summary.by_urgency.overdue ? S.work.summary.by_urgency.overdue : "";
   $("tab-clients").textContent = S.companies.length ? S.companies.length : "";
   const c = current(), p = S.pack && c && S.pack.company.name === c.name ? S.pack : null;
   $("tab-upload").textContent = c ? c.accepted : "";
@@ -714,8 +817,8 @@ $("f-signup").addEventListener("submit", async (ev) => {
     $("su-password").value = ""; await afterSignIn();
   } catch (e) { fail("su-err", e); }
 });
-async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; S.draft = null; S.editDetails = false; S.answers = {}; if (S.me.verified === false) { location.hash = "#verify"; route(); return; } if (S.me.role === "client") { location.hash = "#portal"; route(); return; } await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
-$("b-signout").addEventListener("click", async () => { try { await api("POST", "/api/signout"); } catch (e) { /* signed out either way */ } if (!DEMO) { S.me = null; S.companies = []; S.cid = null; S.pack = null; S.draft = null; S.editDetails = false; S.answers = {}; location.hash = "#signin"; route(); } else flash("This is a read-only demo."); });
+async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; S.draft = null; S.editDetails = false; S.answers = {}; S.staff = null; S.assigning = null; S.work = null; S.wk = null; if (S.me.verified === false) { location.hash = "#verify"; route(); return; } if (S.me.role === "client") { location.hash = "#portal"; route(); return; } await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
+$("b-signout").addEventListener("click", async () => { try { await api("POST", "/api/signout"); } catch (e) { /* signed out either way */ } if (!DEMO) { S.me = null; S.companies = []; S.cid = null; S.pack = null; S.draft = null; S.editDetails = false; S.answers = {}; S.staff = null; S.assigning = null; S.work = null; S.wk = null; location.hash = "#signin"; route(); } else flash("This is a read-only demo."); });
 
 $("f-verify").addEventListener("submit", async (ev) => {
   ev.preventDefault(); fail("v-err");
@@ -738,20 +841,103 @@ $("f-reset-set").addEventListener("submit", async (ev) => {
 });
 
 /* ---- clients ---- */
+/* ---- work: every task across the practice's clients, most urgent first ---- */
+const URGENT = { overdue: ["bad", "Overdue"], soon: ["warn", "Due in the next 14 days"], later: ["ok", "Later"], none: ["none", "No date"] };
+function mark(kind) {          /* a shape for each urgency, so it never rests on colour alone */
+  const a = { width: 14, height: 14, viewBox: "0 0 14 14", "aria-hidden": "true" }, c = "currentColor";
+  if (kind === "overdue") return s("svg", a, s("path", { d: "M7 1.2 13.2 12.4H.8Z", fill: c }), s("rect", { x: 6.3, y: 5, width: 1.4, height: 4, fill: "var(--bad-soft)" }), s("rect", { x: 6.3, y: 10, width: 1.4, height: 1.4, fill: "var(--bad-soft)" }));
+  if (kind === "soon") return s("svg", a, s("circle", { cx: 7, cy: 7, r: 5.6, fill: "none", stroke: c, "stroke-width": 1.6 }), s("path", { d: "M7 3.8V7l2.4 1.6", fill: "none", stroke: c, "stroke-width": 1.6, "stroke-linecap": "round" }));
+  if (kind === "later") return s("svg", a, s("rect", { x: 1.5, y: 2.6, width: 11, height: 9.8, rx: 1.6, fill: "none", stroke: c, "stroke-width": 1.6 }), s("path", { d: "M1.5 5.8h11", stroke: c, "stroke-width": 1.6 }));
+  return s("svg", a, s("path", { d: "M3 7h8", stroke: c, "stroke-width": 1.8, "stroke-linecap": "round" }));
+}
+function whenWords(t) {
+  if (t.urgency === "overdue") return t.days_left === null || t.days_left >= 0 ? "No answer" : "Overdue by " + (-t.days_left) + (t.days_left === -1 ? " day" : " days");
+  if (t.due === null) return "No date";
+  if (t.urgency === "soon") return t.days_left === 0 ? "Due today" : t.days_left === 1 ? "Due tomorrow" : "Due in " + t.days_left + " days";
+  return "Due " + day(t.due);
+}
+async function loadWork() {
+  S.work = await api("GET", "/api/work");
+  if (S.wk === null || S.wk === undefined) S.wk = S.work.tasks.some((t) => t.assignee_id === S.work.me.id) && S.work.me.role !== "owner" ? "mine" : "all";       // staff land on their own list, the owner on everyone's
+  drawWork(); tabs();
+}
+function drawWork() {
+  const w = S.work, u = w.summary.by_urgency, by = w.summary.by_waiting, total = w.tasks.length;
+  const tile = (label, value, flag, kind) => h("div", { class: "tile" + (flag ? " flag " + flag : "") }, h("span", { class: "k" }, kind ? mark(kind) : null, label), h("span", { class: "v" }, value));
+  fill($("wk-kpis"), tile("Overdue", u.overdue, u.overdue ? "bad" : "", "overdue"), tile("Due in 14 days", u.soon, u.soon ? "warn" : "", "soon"), tile("Waiting on clients", by.client), tile("Waiting on us", by.practice));
+  $("wk-email").hidden = w.email_on || DEMO;
+  /* deadlines by month: one series, so no legend; each bar carries its number */
+  const months = w.summary.by_month, svg = $("wk-months"), left = 8, base = 118, top = 18, gw = (340 - left * 2) / months.length, max = Math.max(1, ...months.map((m) => m.count));
+  const sayMonth = (m) => { $("wk-months-readout").textContent = m.label + " " + m.month.slice(0, 4) + ": " + m.count + (m.count === 1 ? " task due" : " tasks due"); };
+  fill(svg, s("line", { x1: left, x2: 340 - left, y1: base, y2: base, stroke: "var(--line)", "stroke-width": 1 }), months.flatMap((m, i) => {
+    const hgt = m.count ? Math.max(3, (m.count / max) * (base - top)) : 0, x = left + i * gw + (gw - 26) / 2;
+    return [m.count ? bar(x, base - hgt, 26, hgt, "var(--s1)") : null, m.count ? s("text", { x: x + 13, y: base - hgt - 5, "text-anchor": "middle", "font-size": 12 }, m.count) : null,
+      s("text", { x: x + 13, y: 136, "text-anchor": "middle", "font-size": 12 }, m.label), s("rect", { x: left + i * gw, y: 0, width: gw, height: 150, fill: "transparent", onpointerenter: () => sayMonth(m), onclick: () => sayMonth(m) })];
+  }));
+  const busiest = months.reduce((a, b) => (b.count > a.count ? b : a), months[0]), dated = months.reduce((n, m) => n + m.count, 0);
+  svg.setAttribute("aria-label", "Bar chart of tasks due in each of the next six months, " + dated + " in all." + (dated ? " Most in " + busiest.label + ": " + busiest.count + "." : ""));
+  $("wk-months-readout").textContent = dated ? "" : "Nothing with a date in the next six months."; if (dated) sayMonth(busiest);
+  fill($("wk-months-table"), h("thead", null, h("tr", null, h("th", { scope: "col" }, "Month"), h("th", { scope: "col" }, "Tasks due"))), h("tbody", null, months.map((m) => h("tr", null, h("td", null, m.label + " " + m.month.slice(0, 4)), h("td", { class: "num" }, m.count)))));
+  /* workload: one bar per person, overdue first; tap a person to see only their tasks */
+  const people = w.summary.by_person, most = Math.max(1, ...people.map((x) => x.open)), key = (x) => "p:" + (x.id === null ? "none" : x.id);
+  const sayPerson = (x) => { $("wk-people-readout").textContent = x.name + ": " + x.open + " open, " + x.overdue + " overdue, " + x.soon + " due in 14 days"; };
+  fill($("wk-people"), people.map((x) => h("button", { class: "person", type: "button", "aria-pressed": String(S.wk === key(x)), onpointerenter: () => sayPerson(x), onclick: () => { S.wk = S.wk === key(x) ? "all" : key(x); drawWork(); sayPerson(x); } },
+    h("span", { class: "small" }, x.name),
+    h("span", { class: "track" }, [["overdue", "var(--u1)"], ["soon", "var(--u2)"], ["rest", "var(--s1)"]].map(([k, colour]) => { const n = k === "rest" ? x.open - x.overdue - x.soon : x[k]; return n ? h("i", { style: "width:" + (n / most) * 100 + "%;background:" + colour }) : null; })),
+    h("span", { class: "num small" }, x.open))));
+  $("wk-people").setAttribute("aria-label", "Open tasks by person. " + people.map((x) => x.name + " " + x.open + (x.overdue ? ", " + x.overdue + " overdue" : "")).join("; ") + ".");
+  if (!$("wk-people-readout").textContent && people.length) sayPerson(people[0]);
+  fill($("wk-people-table"), h("thead", null, h("tr", null, ["Person", "Open", "Overdue", "Due in 14 days"].map((t) => h("th", { scope: "col" }, t)))), h("tbody", null, people.map((x) => h("tr", null, h("td", null, x.name), [x.open, x.overdue, x.soon].map((n) => h("td", { class: "num" }, n))))));
+  /* the list, in four bands */
+  for (const b of document.querySelectorAll("[data-wk]")) b.setAttribute("aria-pressed", String(b.dataset.wk === S.wk));
+  const person = S.wk.startsWith("p:") ? S.wk.slice(2) : null;
+  const shown = w.tasks.filter((t) => S.wk === "all" || (S.wk === "mine" && t.assignee_id === w.me.id) || S.wk === t.waiting_on || (person !== null && String(t.assignee_id === null ? "none" : t.assignee_id) === person));
+  $("wk-total").textContent = shown.length === total ? total + (total === 1 ? " task" : " tasks") : shown.length + " of " + total;
+  const row = (t) => h("li", null,
+    h("span", { class: "pill t-when " + URGENT[t.urgency][0] }, mark(t.urgency), whenWords(t)),
+    h("div", { class: "t-what" }, h("span", { class: "name" }, t.title), t.detail ? h("span", { class: "small muted", style: "display:block" }, t.detail) : null),
+    h("span", { class: "small t-client" }, t.client),
+    h("span", { class: "pill t-wait " + (t.waiting_on === "client" ? "plain" : "none") }, t.waiting_on === "client" ? "Waiting on client" : "Waiting on us"),
+    h("span", { class: "small muted t-who" }, t.assignee || "Nobody yet"),
+    h("div", { class: "row t-act" }, h("button", { class: "btn", type: "button", onclick: () => { choose(t.client_id); location.hash = "#" + t.go; } }, "Open"),
+      t.done_key && !DEMO ? twoTap("Mark as done", "Tap again to confirm", async () => { await api("POST", "/api/companies/" + t.client_id + "/work/done", { key: t.done_key, done: true }); await loadWork(); }) : null));
+  fill($("wk-list"), !total ? h("p", { class: "small muted" }, "Nothing to do yet. Add a client and tasks appear here by themselves.")
+    : !shown.length ? h("p", { class: "small muted" }, "Nothing in this view.")
+    : Object.keys(URGENT).filter((k) => shown.some((t) => t.urgency === k)).flatMap((k) => [
+      h("h4", { class: "seg" }, h("span", { class: "pill " + URGENT[k][0] }, mark(k), URGENT[k][1]), h("span", { class: "num small muted" }, shown.filter((t) => t.urgency === k).length)),
+      h("ul", { class: "list tasks", id: "wk-" + k }, shown.filter((t) => t.urgency === k).map(row))]));
+}
+for (const b of document.querySelectorAll("[data-wk]")) b.addEventListener("click", () => { S.wk = b.dataset.wk; drawWork(); });
+function assignForm(c) {
+  const who = h("select", { id: "as-who-" + c.id }, h("option", { value: "" }, "Nobody yet"), (S.staff || []).map((m) => h("option", { value: m.id, selected: m.id === c.assignee_id }, m.name)));
+  const by = h("input", { id: "as-date-" + c.id, type: "date", value: c.target_date || "" }), err = h("p", { class: "err", role: "alert", hidden: true });
+  return h("div", { class: "two c-assign" },
+    h("div", { class: "field" }, h("label", { for: "as-who-" + c.id }, "Who looks after " + c.name), who),
+    h("div", { class: "field" }, h("label", { for: "as-date-" + c.id }, "Finish the year-end pack by"), by), err,
+    h("button", { class: "btn primary", type: "button", onclick: async () => {
+      try { await api("POST", "/api/companies/" + c.id + "/work", { assignee_id: who.value ? Number(who.value) : null, target_date: by.value || null }); S.assigning = null; await loadClients(); flash("Saved.", true); }
+      catch (e) { err.textContent = e.message; err.hidden = false; } } }, "Save"));
+}
 async function loadClients(quiet) {
   const out = await api("GET", "/api/companies");
   S.companies = out.companies; S.limit = out.limit;
   if (S.cid && !current()) S.cid = null;
   if (quiet) return;
+  const until = (iso) => Math.round((new Date(iso + "T00:00:00") - new Date(new Date().toDateString())) / 86400000);
   fill($("client-list"), S.companies.length ? S.companies.map((c) => h("div", { class: "card" + (c.id === S.cid ? " sel" : "") },
     h("div", { class: "row between" }, h("h3", null, c.name), c.id === S.cid ? h("span", { class: "pill plain" }, "Open") : null),
-    h("p", { class: "small muted" }, day(c.period_from) + " to " + day(c.period_to)),
-    h("p", { class: "small" }, c.accepted + " documents in the books" + (c.attention ? ", " + c.attention + " need attention" : "")),
-    h("p", { class: "small muted" }, "Onboarding: " + c.onboarding.done + " of " + c.onboarding.of + " steps done"),
-    h("div", { class: "row" },
+    h("p", { class: "small muted c-dates" }, day(c.period_from) + " to " + day(c.period_to)),
+    h("p", { class: "small c-docs" }, c.accepted + " documents in the books" + (c.attention ? ", " + c.attention + " need attention" : "")),
+    h("p", { class: "small muted c-onb" }, "Onboarding: " + c.onboarding.done + " of " + c.onboarding.of + " steps done"),
+    c.open_tasks === undefined ? null : h("p", { class: "small c-tasks" }, c.open_tasks + (c.open_tasks === 1 ? " open task" : " open tasks") + (c.overdue ? ", " + c.overdue + " overdue" : "") + ". ",
+      c.next_due ? (until(c.next_due) < 0 ? "Earliest was due " : "Next due ") + day(c.next_due) + "." : ""),
+    h("div", { class: "row c-act" },
       h("button", { class: "btn primary", type: "button", onclick: () => { choose(c.id); location.hash = c.accepted ? "#report" : "#upload"; } }, c.accepted ? "Open report" : "Upload documents"),
       c.accepted ? h("button", { class: "btn", type: "button", onclick: () => { choose(c.id); location.hash = "#upload"; } }, "Documents") : null,
-      S.me.role === "owner" ? twoTap("Delete", "Tap again to delete", async () => { await api("DELETE", "/api/companies/" + c.id); if (S.cid === c.id) S.cid = null; await loadClients(); header(); tabs(); }) : null)))
+      S.me.role === "owner" ? twoTap("Delete", "Tap again to delete", async () => { await api("DELETE", "/api/companies/" + c.id); if (S.cid === c.id) S.cid = null; await loadClients(); header(); tabs(); }) : null),
+    c.open_tasks === undefined || DEMO ? null : h("div", { class: "row c-who" }, h("span", { class: "small" }, (c.assignee || "Nobody yet") + (c.target_date ? ", by " + day(c.target_date) : "")),
+      h("button", { class: "btn", type: "button", onclick: async () => { if (!S.staff) { try { S.staff = (await api("GET", "/api/members")).members; } catch (e) { S.staff = []; } } S.assigning = S.assigning === c.id ? null : c.id; await loadClients(); } }, S.assigning === c.id ? "Cancel" : "Assign")),
+    S.assigning === c.id ? assignForm(c) : null))
     : h("div", { class: "card" }, h("h3", null, "No clients yet"), h("p", { class: "small muted" }, "Add a client below, or load the sample company to see how it works.")));
   header(); tabs();
   if (!DEMO) loadOnboarding().catch(() => { $("onb-card").hidden = true; });
@@ -833,8 +1019,13 @@ function scanForm(d) {
 for (const b of document.querySelectorAll("[data-docs]")) b.addEventListener("click", () => { S.docFilter = b.dataset.docs; S.docShown = 40; listDocs(); });
 $("doc-more").addEventListener("click", () => { S.docShown += 80; listDocs(); });
 $("doc-clear").addEventListener("click", async () => { try { await api("DELETE", "/api/companies/" + S.cid + "/documents"); await loadDocs(); } catch (e) { flash(e.message); } });
-$("file").addEventListener("change", async (ev) => {
-  const files = [...ev.target.files]; if (!files.length) return;
+const dropBox = document.querySelector("#view-upload .upload");
+for (const type of ["dragenter", "dragover"]) dropBox.addEventListener(type, (ev) => { ev.preventDefault(); dropBox.classList.add("over"); });
+for (const type of ["dragleave", "drop"]) dropBox.addEventListener(type, (ev) => { ev.preventDefault(); dropBox.classList.remove("over"); });
+dropBox.addEventListener("drop", (ev) => { if (!DEMO && ev.dataTransfer && ev.dataTransfer.files.length) uploadFiles([...ev.dataTransfer.files]); });
+$("file").addEventListener("change", async (ev) => { const files = [...ev.target.files]; ev.target.value = ""; if (files.length) await uploadFiles(files); });
+async function uploadFiles(files) {
+  if ($("file-label").getAttribute("aria-disabled") === "true") return;
   const total = { accepted: 0, held: 0, rejected: 0 }, problems = [];
   let done = 0;
   $("file-label").setAttribute("aria-disabled", "true"); $("up-result").hidden = true;
@@ -850,7 +1041,6 @@ $("file").addEventListener("change", async (ev) => {
     }
   };
   await Promise.all([next(), next(), next()]);
-  ev.target.value = "";
   $("file-label").removeAttribute("aria-disabled");
   $("up-progress").textContent = "Checked " + (total.accepted + total.held + total.rejected) + " files.";
   fill($("up-result"), h("div", { class: "tiles" },
@@ -861,7 +1051,7 @@ $("file").addEventListener("change", async (ev) => {
   $("up-result").hidden = false;
   S.pack = null; S.docFilter = "attention";
   try { await loadDocs(); } catch (e) { flash(e.message); }
-});
+}
 
 /* ---- checks and report share one pack ---- */
 async function loadPack() {
@@ -1048,6 +1238,17 @@ async function loadMembership() {
   $("b-plan").hidden = !can; $("mb-note-field").hidden = !can;
 }
 $("b-plan").addEventListener("click", async () => { fail("mb-err"); try { await api("POST", "/api/membership/request", { plan: "practice", note: $("mb-note").value }); $("mb-note").value = ""; await loadMembership(); flash("Request sent. We will be in touch.", true); } catch (e) { fail("mb-err", e); } });
+async function loadChasing() {
+  try {
+    const c = await api("GET", "/api/practice/chasing");
+    $("ch-on").checked = c.on; $("ch-every").value = c.every_days; $("ch-limit").value = c.limit; $("ch-tell").checked = c.tell_staff; $("ch-note").hidden = c.email_on; $("chasing-card").hidden = false;
+  } catch (e) { $("chasing-card").hidden = true; }
+}
+$("b-chasing").addEventListener("click", async () => {
+  fail("ch-err");
+  try { await api("POST", "/api/practice/chasing", { on: $("ch-on").checked, every_days: Number($("ch-every").value), limit: Number($("ch-limit").value), tell_staff: $("ch-tell").checked }); flash("Chasing settings saved.", true); }
+  catch (e) { fail("ch-err", e); }
+});
 $("b-letter").addEventListener("click", async () => { fail("pr-err"); try { await api("POST", "/api/practice/letter", { text: $("pr-letter").value }); flash("Standard letter saved.", true); } catch (e) { fail("pr-err", e); } });
 $("b-welcome").addEventListener("click", async () => { fail("pr-err"); try { await api("POST", "/api/practice/welcome", { note: $("pr-welcome").value }); flash("Welcome note saved.", true); } catch (e) { fail("pr-err", e); } });
 $("b-practice").addEventListener("click", async () => { fail("pr-err"); try { const out = await api("POST", "/api/practice", { name: $("pr-name").value }); S.me.practice = out.practice; header(); flash("Name saved.", true); } catch (e) { fail("pr-err", e); } });
@@ -1253,7 +1454,8 @@ async function loadLink(token) {
 async function loadAccount() {
   const me = S.me, owner = me.role === "owner";
   $("acc-practice").textContent = me.practice;
-  for (const id of ["b-invite", "audit-card", "danger-card", "brand-card", "practice-card"]) $(id).hidden = !owner || !!DEMO;      // owner-only parts are hidden before anything is fetched
+  for (const id of ["b-invite", "audit-card", "danger-card", "brand-card", "practice-card"]) $(id).hidden = !owner || !!DEMO;
+  $("chasing-card").hidden = true;      // owner-only parts are hidden before anything is fetched
   $("member-card").hidden = me.role === "client" || !!DEMO;
   fill($("acc-facts"), (me.role === "client" ? [["Signed in as", me.name], ["Email", me.email], ["Role", "Client of " + me.practice]] : [["Signed in as", me.name], ["Email", me.email], ["Role", owner ? "Owner" : "Staff"], ["Plan", me.plan === "trial" ? "Trial" : me.plan], ["Clients allowed", (me.limits || {}).clients || S.limit]])
     .map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v))));
@@ -1262,7 +1464,7 @@ async function loadAccount() {
   fill($("team"), team.map((m) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, m.name), h("span", { class: "pill plain" }, m.role === "owner" ? "Owner" : "Staff")), h("span", { class: "small muted" }, m.email),
     owner && m.email !== me.email && !DEMO ? h("div", { class: "row" }, twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/members/" + m.id); await loadAccount(); })) : null)));
   $("member-card").hidden = me.role === "client" || !!DEMO; $("practice-card").hidden = !owner || !!DEMO; $("support-card").hidden = !!DEMO; $("pr-name").value = me.practice;
-  if (!DEMO) { if (me.role !== "client") await loadMembership(); await loadSupport(); }
+  if (!DEMO) { if (me.role !== "client") await loadMembership(); await loadSupport(); if (owner) await loadChasing(); }
   $("security-card").hidden = !!DEMO; $("brand-card").hidden = !owner || !!DEMO; if (me.accent) $("br-colour").value = me.accent;
   const on = !!me.two_step, st = $("ts-status");
   st.className = "pill " + (on ? "ok" : "plain"); st.textContent = on ? "Two-step on" : "Password only";

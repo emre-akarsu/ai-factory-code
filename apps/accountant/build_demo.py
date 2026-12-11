@@ -30,7 +30,7 @@ def demo_data():
         me = call("POST", "/api/signup", {"email": "reviewer@example.com", "password": "not a real account", "name": "Sample Reviewer", "practice": "Sample Practice"})
         state["X-CSRF"] = me["csrf"]
         cid = call("POST", "/api/sample")["id"]
-        return {"me": {**me, "csrf": ""}, "companies": call("GET", "/api/companies")["companies"],
+        return {"me": {**me, "csrf": ""}, "companies": call("GET", "/api/companies")["companies"], "work": call("GET", "/api/work"),
                 "documents": call("GET", f"/api/companies/{cid}/documents")["documents"], "pack": call("GET", f"/api/companies/{cid}/pack")}
 
 

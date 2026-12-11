@@ -106,7 +106,9 @@ def main():
             if calls["commit"] != commits:
                 quiet_since, commits = time.time(), calls["commit"]
             time.sleep(0.1)
-        check("idle_settles_and_stops_copying", time.time() - quiet_since >= 3.5 and commits <= 3, f"copies={commits}")
+        # What matters is that copying stops by itself. How many copies it takes depends on how slowly the sign-up's writes land:
+        # 1 on a quiet machine, 4 seen with 29 test jobs on 2 cores. The cap only catches a loop that never ends.
+        check("idle_settles_and_stops_copying", time.time() - quiet_since >= 3.5 and commits <= 10, f"copies={commits}")
         status, _ = call(port, "POST", "/api/signup", {"email": "late@example.com", "password": "a long enough passphrase", "name": "Late", "practice": "Late & Co"})
         first.save()                                                   # the container stops straight after a change
         check("server_stopped_on_exit", first.proc.poll() is not None)

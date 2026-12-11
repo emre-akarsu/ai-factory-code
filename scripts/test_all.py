@@ -63,7 +63,8 @@ def main():
         "scans_pdf_photo_and_model_stand_in": ([PY, "scripts/test_scans.py"], 0),
         "operator_tool": ([PY, "scripts/test_admin.py"], 0),
         "modal_file_against_a_stand_in": ([PY, "scripts/test_modal_file.py"], 0),
-        "story_one_practice_its_team_and_a_client": ([PY, "scripts/demo_practice.py", "--out", os.path.join(tmp, "story"), "--no-film"], 0),
+        "work_tasks_chasing_and_assignment": ([PY, "scripts/test_work.py"], 0),
+        "story_one_practice_its_team_and_a_client": ([PY, "scripts/demo_practice.py", "--out", os.path.join(tmp, "story"), "--no-film", "--port", str(free_port())], 0),
         "website_membership_support_operator": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--business", "--db", os.path.join(tmp, "app.db")], 0),
         "practice_wide_and_client_phone": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--client"], 0),
         "product_security_screens": ([PY, "scripts/test_workflow_ui.py", "--url", f"http://127.0.0.1:{port3}/app", "--security", "--db", mail_db], 0),
@@ -74,7 +75,10 @@ def main():
         "gate_product_shell_T0_waits_for_owner": ([PY, "scripts/check_stage.py", "--goal-dir", "goals/product-shell", "--stage", "T0"], 1),
         "product_api_12_practices_at_once": ([PY, "scripts/test_product_api.py", "--url", root, "--practices", "12"], 0),
         "product_workflow_in_browser": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--full"], 0),
-        "product_ui_dark": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--scheme", "dark"], 0),
+        # The practice's screens are desktop first: the long walk-throughs above and below run them at desktop size. These two short runs
+        # apply the UI rules to every practice screen at both sizes: phone width in dark colours, desktop in light.
+        "product_ui_phone_dark": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--scheme", "dark", "--screen", "phone"], 0),
+        "product_ui_desktop_light": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--scheme", "light", "--screen", "desktop"], 0),
         "product_demo_page": ([PY, "scripts/test_workflow_ui.py", "--demo", "apps/accountant/dist/index.html"], 0),
         "product_ui_static": ([PY, "scripts/check_ui.py", "--static", "apps/accountant/dist/index.html"], 0),
         "code_cases": ([PY, "scripts/run_code_cases.py"], 0),

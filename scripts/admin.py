@@ -52,12 +52,12 @@ def main():
         code = identity.issue_code(db, "reset", user["id"], 30)
         audit.log(db, user["org_id"], user["id"], "password_reset_requested", {"by": "operator"})
         print(f"step=reset_code status=done code={code} valid_minutes=30 use=once")
-    elif args.command == "send-reminders":            # run this once a day from a scheduler
+    elif args.command == "send-reminders":            # the server does this by itself while it runs; this is the same run on demand
         sys.path.insert(0, str(ROOT / "apps" / "accountant"))
         import server
         cfg = {**server.CFG, **({"email": {**server.CFG["email"], "backend": args.email}} if args.email else {})}
         print(f"step=send_reminders status=done emails={server.remind_due(db, cfg)} email={cfg['email']['backend']}")
-    elif args.command == "daily":                     # one command for a scheduler: reminders to clients, then a dated backup
+    elif args.command == "daily":                     # one command for a scheduler: the chasing run (harmless if the server already did it), then a dated backup
         import datetime
         sys.path.insert(0, str(ROOT / "apps" / "accountant"))
         import server

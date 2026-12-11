@@ -3,7 +3,8 @@
 
   demo_practice.py --out /tmp/demo            # starts its own server on a fresh database, with email kept in an outbox
 
-The cast is invented. The story: a visitor reads the website and writes in; the owner signs up, confirms her email,
+The cast is invented. The practice's own people, the operator and the website visitor are on a desktop browser; the client and his bookkeeper are on
+a phone. The story: a visitor reads the website and writes in; the owner signs up, confirms her email,
 sets up the practice and invites two colleagues; a colleague adds a VAT-registered client and invites its director;
 the director joins from his phone, fills in the company details, accepts the engagement letter and sends documents;
 the practice records its checks, loads the year's paperwork, asks a question, signs off; the director approves;
@@ -13,6 +14,7 @@ It writes a screenshot per scene, one film of the scenes (if ffmpeg is installed
 server's routes the story reached and which it did not. Needs Playwright and Chrome.
 """
 import argparse
+import datetime
 import json
 import pathlib
 import shutil
@@ -54,8 +56,8 @@ def story(pw, url, db, out, files, exp):
     work = pathlib.Path(tempfile.mkdtemp())
 
     def person(kind, watch=True):
-        size = {"viewport": {"width": 1280, "height": 800}} if kind == "wide" else {"viewport": ui.RULES["viewport"], "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
-        context = browser.new_context(**size, locale="en-GB", accept_downloads=True)
+        """kind "desktop": the practice's own people, the operator and visitors to the website. kind "phone": a practice's client, or anyone opening a link that needs no sign-in."""
+        context = browser.new_context(**(ui.DESKTOP if kind == "desktop" else ui.PHONE), locale="en-GB", accept_downloads=True)
         context.on("request", lambda r: seen.add((r.method, urllib.parse.urlparse(r.url).path)))
         page = context.new_page()
         page.on("download", lambda d: seen.add(("GET", urllib.parse.urlparse(d.url).path)))      # a download is a request the listener above does not report
@@ -109,7 +111,7 @@ def story(pw, url, db, out, files, exp):
         wait(page, f"document.getElementById('sub').textContent.includes({json.dumps(company)})")
 
     # ---- 1. a visitor reads the website and writes in
-    visitor = person("phone")
+    visitor = person("desktop")
     visitor.goto(root + "/")
     check("website_home", "year-end packs" in visitor.locator("h1").text_content() and visitor.get_by_role("link", name="Start a free trial").count() >= 1)
     scene(visitor, "A visitor reads the public website", "Visitor")
@@ -123,11 +125,12 @@ def story(pw, url, db, out, files, exp):
     check("contact_form_sends", "Thank you" in visitor.locator("h1").text_content())
 
     # ---- 2. the owner signs up from the website, confirms her email, sets the practice up
-    owner = person("wide")
+    owner = person("desktop")
     name, email, password = PEOPLE["owner"]
     owner.goto(root + "/"); owner.get_by_role("link", name="Start a free trial").first.click(); view(owner, "signup")
     owner.fill("#su-name", name); owner.fill("#su-email", email); owner.fill("#su-password", password); owner.fill("#su-practice", "Saltmarsh Demo"); owner.click("#f-signup button[type=submit]")
     view(owner, "verify")
+    ui.screen_is(owner, "desktop")
     installable = owner.evaluate("Promise.all([fetch('/manifest.webmanifest').then(r => r.json()).then(j => j.name), fetch('/api/health').then(r => r.json()).then(j => j.ok)])")
     check("app_manifest_and_health_answer", installable == ["Year-end pack", True], f"got={installable}")
     first_code = code_for(email)
@@ -152,17 +155,21 @@ def story(pw, url, db, out, files, exp):
     owner.fill("#pr-letter", LETTER); owner.click("#b-letter")
     wait(owner, "document.getElementById('flash').textContent.includes('Standard letter saved')")
     check("practice_renamed_colour_welcome_note_and_standard_letter_saved", owner.locator("#title").text_content() == PRACTICE)
+    owner.locator("#chasing-card").wait_for(state="visible")
+    owner.fill("#ch-every", "2"); owner.fill("#ch-limit", "4"); owner.click("#b-chasing"); wait(owner, "document.getElementById('flash').textContent.includes('Chasing settings saved')")
+    chasing = owner.evaluate("fetch('/api/practice/chasing').then(r => r.json())")
+    check("owner_sets_how_clients_are_chased", chasing["every_days"] == 2 and chasing["limit"] == 4 and chasing["on"] is True and chasing["email_on"] is True, f"got={chasing}")
     owner.locator("#practice-card").scroll_into_view_if_needed()
     scene(owner, "She sets the practice colour, a welcome note for clients and the standard engagement letter", "Owner")
 
     # ---- 3. two colleagues join by invite code
     team = {}
-    for who, kind in (("sam", "wide"), ("tess", "phone")):
+    for who in ("sam", "tess"):
         before = owner.locator("#invite-code").text_content() if owner.locator("#invite-code").is_visible() else ""
         owner.click("#b-invite"); owner.locator("#invite-code").wait_for(state="visible")
         wait(owner, f"document.getElementById('invite-code').textContent !== {json.dumps(before)}")
         code = owner.locator("#invite-code").text_content()
-        page = team[who] = person(kind)
+        page = team[who] = person("desktop")
         page.goto(url)
         sign_up(page, PEOPLE[who][0], PEOPLE[who][1], PEOPLE[who][2], invite=code)
         confirm_email(page, PEOPLE[who][1]); view(page, "clients")
@@ -176,13 +183,19 @@ def story(pw, url, db, out, files, exp):
     check("two_step_turned_on_then_off_with_a_recovery_code", True)
     owner.locator("#member-card").scroll_into_view_if_needed()
     scene(owner, "Two colleagues join with one-use invite codes", "Owner")
-    scene(tess, "A trainee on her phone: staff see no owner tools", "Trainee")
+    scene(tess, "A trainee's screen: staff see no owner tools", "Trainee")
 
     # ---- 4. a colleague adds the client company and invites its director
     tab(sam, "clients")
     sam.fill("#c-name", company); sam.fill("#c-from", exp["company"]["period_from"]); sam.fill("#c-to", exp["company"]["period_to"]); sam.fill("#c-employees", str(exp["company"]["employees"])); sam.check("#c-vat")
     sam.click("#f-client button[type=submit]"); view(sam, "upload")
     wait(sam, "document.getElementById('doc-total').textContent !== ''")
+    target = (datetime.date.today() + datetime.timedelta(days=10)).isoformat()
+    tab(sam, "clients"); mine = lambda: sam.locator("#client-list .card", has_text=company); mine().wait_for()
+    mine().get_by_role("button", name="Assign").click(); sam.locator(".c-assign select").wait_for()
+    sam.locator(".c-assign select").select_option(label="Sam Senior"); sam.locator(".c-assign input[type=date]").fill(target); mine().get_by_role("button", name="Save").click()
+    wait(sam, "document.querySelector('#client-list .c-who') && document.querySelector('#client-list .c-who').textContent.includes('Sam Senior, by')")
+    check("client_assigned_to_a_colleague_with_a_target_date", "open task" in mine().text_content())
     tab(sam, "checks"); sam.locator("#ob-card").wait_for(state="visible"); wait(sam, "document.getElementById('ob-count').textContent === '0 of 5 done'")
     check("client_added_with_an_empty_onboarding_record", sam.input_value("#ob-letter") == LETTER and "Not given yet" in sam.locator("#ob-details").text_content())
     sam.fill("#ci-name", "Dan"); sam.fill("#ci-email", PEOPLE["dan"][1]); sam.check("#ci-checklist"); sam.click("#b-client-invite")
@@ -210,6 +223,7 @@ def story(pw, url, db, out, files, exp):
     dan.fill("#su-name", name); dan.fill("#su-email", email); dan.fill("#su-password", password); dan.click("#f-signup button[type=submit]")
     confirm_email(dan, email)
     view(dan, "portal"); dan.locator("#po-welcome").wait_for(state="visible")
+    ui.screen_is(dan, "phone", who="client")
     welcome = dan.locator("#po-welcome").text_content()
     check("client_welcomed_with_the_note_and_first_steps", "Bank statements first" in welcome and "1 of 5 done" in welcome and dan.locator("#po-open").text_content() == "6"
           and "Your account is ready" in subjects(email))
@@ -310,7 +324,8 @@ def story(pw, url, db, out, files, exp):
     tab(sam, "checks"); wait(sam, "document.querySelectorAll('#chk-list .card').length > 0")
     asked = sam.locator("#chk-list .card", has_text="Money out with no document").first
     asked.get_by_role("button", name="Ask the client about this").click()
-    sam.fill("#rq-due", "2026-05-01"); sam.click("#f-request button[type=submit]")
+    late = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()       # wanted three days ago, so the Work screen has an overdue task to show
+    sam.fill("#rq-due", late); sam.click("#f-request button[type=submit]")
     wait(sam, "document.querySelectorAll('#rq-list > li').length === 7")
     check("check_becomes_a_question_and_the_client_is_emailed", "Money out with no document" in mail(email, "Money out with no document") and subjects(email)[-1] == f"{PRACTICE} needs something from you")
     scene(sam, "The books raise checks; one becomes a question to the client in one tap", "Senior")
@@ -318,6 +333,8 @@ def story(pw, url, db, out, files, exp):
     card = dan.locator("#po-requests .card", has_text="Money out with no document")
     card.locator("textarea").fill("That was the studio door repair. I have no invoice for it."); card.get_by_role("button", name="Send answer").click()
     wait(dan, "document.getElementById('po-open').textContent === '5'")
+    told = mail(PEOPLE["sam"][1], "has answered")
+    check("assigned_colleague_emailed_when_the_client_answers", "Money out with no document" in told and f"{company}: answered Money out with no document" in subjects(PEOPLE["sam"][1]))
     sam.reload(); view(sam, "checks"); wait(sam, "document.getElementById('rq-list').textContent.includes('studio door repair')")
     mine = sam.locator("#rq-list > li", has_text="studio door repair")
     mine.locator("textarea").fill("Thanks. We will treat it as repairs."); mine.get_by_role("button", name="Reply", exact=True).click()
@@ -333,6 +350,30 @@ def story(pw, url, db, out, files, exp):
     sam.select_option("#rq-template", "missing_paperwork"); sam.click("#b-template")
     wait(sam, f"document.querySelectorAll('#rq-list > li').length > {before}")
     check("second_checklist_sent_from_a_template", "requests sent" in sam.locator("#flash").text_content(), f"requests={sam.locator('#rq-list > li').count()}")
+
+    # ---- 7b. the Work screen: every task, most urgent first, by person
+    tab(owner, "work"); owner.locator("#wk-list li").first.wait_for()
+    board = owner.evaluate("S.work")
+    tasks, kinds = board["tasks"], {t["kind"] for t in board["tasks"]}
+    order = [(0 if t["urgency"] == "overdue" else 1 if t["due"] else 2, t["due"] or "") for t in tasks if t["urgency"] != "overdue"]
+    honest = all((t["urgency"] == "none") == (t["due"] is None) or t["urgency"] == "overdue" for t in tasks) and all(t["assignee"] == "Sam Senior" for t in tasks)
+    check("work_lists_every_kind_of_task_sorted_by_date", {"question", "documents", "review", "filing", "target"} <= kinds and order == sorted(order) and honest, f"kinds={sorted(kinds)}")
+    tiles = [int(x) for x in owner.locator("#wk-kpis .v").all_text_contents()]
+    u, by = board["summary"]["by_urgency"], board["summary"]["by_waiting"]
+    check("work_figures_agree_with_the_list", tiles == [u["overdue"], u["soon"], by["client"], by["practice"]] and sum(u.values()) == len(tasks) == by["client"] + by["practice"]
+          and owner.locator("#wk-list li").count() == len(tasks) and sum(p["open"] for p in board["summary"]["by_person"]) == len(tasks), f"tiles={tiles} tasks={len(tasks)}")
+    check("owner_sees_everyone_and_charts_are_described", owner.locator("[data-wk=all]").get_attribute("aria-pressed") == "true" and "Bar chart of tasks due" in owner.get_attribute("#wk-months", "aria-label")
+          and "Sam Senior" in owner.get_attribute("#wk-people", "aria-label"))
+    ui_rules(owner, "story_work_desktop")
+    scene(owner, "The Work screen: every task across clients, most urgent first, with who has it", "Owner")
+    owner.evaluate("document.getElementById('wk-list').scrollIntoView()")
+    scene(owner, "Tasks are worked out from the records, grouped by urgency and marked by shape as well as colour", "Owner")
+    tab(sam, "work"); sam.locator("#wk-list li").first.wait_for()
+    check("a_colleague_lands_on_their_own_tasks", sam.locator("[data-wk=mine]").get_attribute("aria-pressed") == "true" and sam.locator("#wk-list li").count() == len(tasks))
+    two_taps(lambda: sam.locator("#wk-list li", has_text="Pay Corporation Tax"), "Mark as done", "Tap again to confirm")
+    wait(sam, "!document.getElementById('wk-list').textContent.includes('Pay Corporation Tax')")
+    check("a_filing_date_can_be_marked_done", sam.locator("#wk-list li").count() == len(tasks) - 1)
+    open_client(sam)
 
     # ---- 8. the pack: figures, sign-off, the client's approval, downloads
     tab(sam, "report"); wait(sam, "document.getElementById('kpis').children.length === 4"); sam.locator("#vat-account").wait_for(state="visible")
@@ -370,10 +411,10 @@ def story(pw, url, db, out, files, exp):
     owner.fill("#mb-note", "Forty clients to move over by March"); owner.click("#b-plan"); wait(owner, "document.getElementById('mb-plans').textContent.includes('You have asked')")
     owner.fill("#sp-subject", "Scanned receipts"); owner.fill("#sp-body", "Can clients photograph receipts on their phone?"); owner.click("#f-support button[type=submit]")
     wait(owner, "document.getElementById('sp-list').textContent.includes('Waiting for us')")
-    clumsy = person("phone", watch=False)
+    clumsy = person("desktop", watch=False)
     clumsy.goto(url); view(clumsy, "signin")
     clumsy.evaluate("setTimeout(() => { throw new Error('made-up fault for the story'); }, 0)"); clumsy.wait_for_timeout(600)
-    op = person("wide")
+    op = person("desktop")
     op.goto(url); sign_up(op, PEOPLE["operator"][0], PEOPLE["operator"][1], PEOPLE["operator"][2], practice="The Service"); confirm_email(op, PEOPLE["operator"][1]); view(op, "clients")
     made = admin("make-operator", "--email", PEOPLE["operator"][1])
     op.reload(); view(op, "clients")
@@ -402,12 +443,12 @@ def story(pw, url, db, out, files, exp):
     tab(tess, "account"); tess.fill("#pw-current", PEOPLE["tess"][2]); tess.fill("#pw-new", "tess has a newer passphrase"); tess.click("#f-password button[type=submit]")
     wait(tess, "document.getElementById('flash').textContent.includes('Password changed')")
     issued = admin("reset-code", "--email", PEOPLE["tess"][1]).stdout
-    reset = person("phone")
+    reset = person("desktop")
     reset.goto(url + "#reset"); view(reset, "reset"); reset.fill("#r-email", PEOPLE["tess"][1]); reset.click("#b-have-code"); reset.locator("#f-reset-set").wait_for(state="visible")
     reset.fill("#r-code", issued.split("code=")[1].split()[0]); reset.fill("#r-password", "tess was reset by the operator"); reset.click("#f-reset-set button[type=submit]"); view(reset, "signin")
     reset.fill("#si-password", "tess was reset by the operator"); reset.click("#f-signin button[type=submit]"); view(reset, "clients")
     check("password_changed_then_reset_with_an_operator_code", "status=done" in issued)
-    tess2 = person("phone")
+    tess2 = person("desktop")
     tess2.goto(url + "#reset"); view(tess2, "reset"); tess2.fill("#r-email", PEOPLE["tess"][1]); tess2.click("#f-reset-ask button[type=submit]"); tess2.locator("#f-reset-set").wait_for(state="visible")
     tess2.fill("#r-code", mail(PEOPLE["tess"][1], "reset").split("code is: ")[1].split()[0]); tess2.fill("#r-password", "tess reset it herself by email"); tess2.click("#f-reset-set button[type=submit]"); view(tess2, "signin")
     tess2.fill("#si-password", "tess reset it herself by email"); tess2.click("#f-signin button[type=submit]"); view(tess2, "clients")
@@ -432,7 +473,7 @@ def story(pw, url, db, out, files, exp):
     export = json.loads(pathlib.Path(got.value.path()).read_text())
     check("everything_exports_as_json", export["practice"] == PRACTICE and export["clients"][0]["onboarding"]["details"]["trade"] == "Graphic and packaging design" and len(export["clients"][0]["documents"]) == total)
     # a second client, used to show removing things: one document, all documents, then the client itself
-    tab(owner, "clients"); owner.click("#b-sample"); view(owner, "upload"); wait(owner, "document.getElementById('doc-total').textContent === '340 files'")
+    tab(owner, "clients"); owner.click("#b-sample"); view(owner, "upload", timeout=ui.SAMPLE_WAIT); wait(owner, "document.getElementById('doc-total').textContent === '340 files'")
     owner.click("[data-docs=all]"); owner.locator("#doc-list > li").first.wait_for()
     row = owner.locator("#doc-list > li", has=owner.get_by_role("link", name="Download")).first       # a file that is in the books; refused files keep no copy
     with owner.expect_download() as got:

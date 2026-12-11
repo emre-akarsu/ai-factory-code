@@ -1,6 +1,9 @@
 {
  "schema": 1,
  "viewport": {"width": 380, "height": 780},
+ "desktop_viewport": {"width": 1440, "height": 900},
+ "surfaces": {"note": "Who each set of screens is designed for first. Tests open each surface at its own size by default, and also check the other size.",
+              "practice": "desktop", "client": "phone"},
  "min_tap_target_px": 44,
  "min_font_px": 12,
  "min_contrast": 4.5,

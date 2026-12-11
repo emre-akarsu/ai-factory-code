@@ -10,6 +10,7 @@ lib/shell; the figures come from lib/books. Put it behind HTTPS and pass
 """
 import argparse
 import csv
+import datetime as dt
 import re
 import hashlib
 import html
@@ -103,8 +104,19 @@ def add_ticket(db, cfg, org_id, user_id, email, name, subject, body):
     return tid
 
 
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS work(company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, assignee_id INTEGER, target_date TEXT, by_name TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS work_done(company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, key TEXT NOT NULL, by_name TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(company_id, key));
+CREATE TABLE IF NOT EXISTS pack_cache(company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, version INTEGER NOT NULL, stamp TEXT NOT NULL, summary TEXT NOT NULL);
+"""
 CLIENT_WORDS = {"accepted": "Received", "held": "With your accountant to check", "rejected": "Could not be used"}
-_cache, _cache_lock = {}, threading.Lock()
+_cache, _cache_lock, _progress = {}, threading.Lock(), {}
+# What a kept pack summary depends on besides the documents: the rules, the rates and the code that applies them.
+STAMP = hashlib.sha256(json.dumps([RULES, RATES], sort_keys=True).encode() + (ROOT / "lib" / "books.py").read_bytes() + (ROOT / "lib" / "accounting.py").read_bytes()).hexdigest()[:12]
+CHASE = {"on": True, "every_days": 3, "limit": 5, "tell_staff": True}
+FILING = (("accounts_filed", "companies_house_accounts_due", "File the accounts at Companies House"), ("tax_paid", "corporation_tax_payment_due", "Pay Corporation Tax"),
+          ("return_filed", "company_tax_return_due", "File the Company Tax Return"))
+SOON_DAYS = 14
 
 
 def request_rows(db, company_id):
@@ -179,18 +191,86 @@ def approval_of(db, company_id, pack):
     return {"by": row["by_name"], "at": row["at"], "stale": row["fingerprint"] != pack_print(pack)} if row else None
 
 
-def remind_due(db, cfg, now=None, every_days=3, limit=5):
-    """Email clients about requests still open. At most `limit` reminders each, `every_days` apart; answering stops them."""
+def chase_of(db, org_id):
+    """How this practice chases its clients. Anything not set falls back to CHASE."""
+    raw = db.execute("SELECT chase FROM orgs WHERE id=?", (org_id,)).fetchone()
+    try:
+        saved = json.loads(raw[0]) if raw and raw[0] else {}
+    except ValueError:
+        saved = {}
+    return {**CHASE, **{k: v for k, v in saved.items() if k in CHASE}}
+
+
+def staff_emails(db, company_id):
+    """Who at the practice hears about this client: whoever it is assigned to, otherwise every owner and staff member."""
+    one = db.execute("SELECT u.email FROM work w JOIN companies c ON c.id=w.company_id JOIN users u ON u.id=w.assignee_id AND u.org_id=c.org_id AND u.role IN ('owner','staff') WHERE w.company_id=?",
+                     (company_id,)).fetchone()
+    if one:
+        return [one[0]]
+    return [r[0] for r in db.execute("SELECT u.email FROM users u JOIN companies c ON c.org_id=u.org_id WHERE c.id=? AND u.role IN ('owner','staff') ORDER BY u.id", (company_id,))]
+
+
+def tell_staff_of_answer(db, cfg, request, who):
+    """One short email to the practice when a client answers. The answer itself stays in the app."""
     from lib.shell import mail
-    now, sent = now or time.time(), 0
-    for r in db.execute("SELECT r.*, c.name AS company FROM requests r JOIN companies c ON c.id=r.company_id WHERE r.status='open' AND r.reminders<?", (limit,)).fetchall():
-        if now - (r["last_reminder"] or r["at"]) < every_days * 86400:
+    company = db.execute("SELECT name, org_id FROM companies WHERE id=?", (request["company_id"],)).fetchone()
+    if not chase_of(db, company["org_id"])["tell_staff"]:
+        return 0
+    return sum(bool(mail.send(db, cfg, email, f"{company['name']}: answered {request['title']}", f"{who} has answered this for {company['name']}:\n\n{request['title']}\n\nSign in to read it."))
+               for email in staff_emails(db, request["company_id"]))
+
+
+def chase(db, cfg, now=None, every_days=None, limit=None):
+    """Email clients about requests still open, by each practice's own settings; answering stops it. When the reminders run out and
+    one more interval passes with no answer, the practice is told once. Nothing is sent, and nothing is counted, while email is off
+    or the client has nobody signed up."""
+    from lib.shell import mail
+    now, out = now or time.time(), {"reminders": 0, "escalations": 0}
+    if cfg.get("email", {}).get("backend", "off") == "off":
+        return out
+    settings = {}
+    for r in db.execute("SELECT r.*, c.name AS company, c.org_id FROM requests r JOIN companies c ON c.id=r.company_id WHERE r.status='open' AND r.escalated IS NULL").fetchall():
+        own = settings.setdefault(r["org_id"], chase_of(db, r["org_id"]))
+        if not own["on"]:
             continue
-        for email in client_emails(db, r["company_id"]):
-            mail.send(db, cfg, email, f"Reminder: {r['title']}", f"Your accountant is still waiting for this for {r['company']}:\n\n{r['title']}\n{r['detail']}\n\nSign in to answer.")
-            sent += 1
-        db.execute("UPDATE requests SET reminders=reminders+1, last_reminder=? WHERE id=?", (now, r["id"]))
-    return sent
+        gap, most = (every_days or own["every_days"]) * 86400, limit or own["limit"]
+        if now - (r["last_reminder"] or r["at"]) < gap:
+            continue
+        if r["reminders"] >= most:                         # the reminders have run out: tell the practice, once
+            told = [mail.send(db, cfg, email, f"No answer after {r['reminders']} reminders: {r['title']}",
+                              f"{r['company']} has not answered this after {r['reminders']} reminders:\n\n{r['title']}\n{r['detail']}\n\nNo more reminders will be sent. Sign in to see it.")
+                    for email in staff_emails(db, r["company_id"])]
+            db.execute("UPDATE requests SET escalated=? WHERE id=?", (now, r["id"]))
+            out["escalations"] += sum(bool(t) for t in told)
+            continue
+        late = ""
+        if r["due"] and r["due"] < time.strftime("%Y-%m-%d", time.gmtime(now)):
+            late = f"It was wanted by {acc.day(r['due']).strftime('%d %B %Y').lstrip('0')}.\n\n"
+        sent = [mail.send(db, cfg, email, f"Reminder: {r['title']}", f"Your accountant is still waiting for this for {r['company']}:\n\n{r['title']}\n{r['detail']}\n\n{late}Sign in to answer.")
+                for email in client_emails(db, r["company_id"])]
+        if any(sent):
+            db.execute("UPDATE requests SET reminders=reminders+1, last_reminder=? WHERE id=?", (now, r["id"]))
+            out["reminders"] += sum(bool(x) for x in sent)
+    return out
+
+
+def remind_due(db, cfg, now=None, every_days=None, limit=None):
+    """The number of reminder emails sent to clients by one chasing run. Kept for the operator's commands."""
+    return chase(db, cfg, now, every_days, limit)["reminders"]
+
+
+def chase_forever(db_path, cfg, minutes, stop):
+    """The built-in run: every `minutes`, on its own database connection. A failure is logged and the next run still happens."""
+    while not stop.wait(minutes * 60):
+        db = store.connect(db_path)
+        try:
+            done = chase(db, cfg)
+            if done["reminders"] or done["escalations"]:
+                print(f"step=chase status=done reminders={done['reminders']} escalations={done['escalations']}", flush=True)
+        except Exception as error:
+            print(f"step=chase status=fail error={type(error).__name__}", flush=True)
+        finally:
+            db.close()
 
 
 def company_row(req, company_id):
@@ -282,18 +362,122 @@ def ingest(req, row, name, data):
     return {"results": results[:500], "counts": tally}
 
 
-def pack_for(req, row):
-    key = (req.app.db_path, row["id"], row["version"])
+def built_pack(db, row):
+    key = (db.execute("PRAGMA database_list").fetchone()[2], row["id"], row["version"])
     with _cache_lock:
         pack = _cache.get(key)
     if pack is None:
         docs = [{"name": d["name"], "kind": d["kind"], "status": d["status"], "issues": json.loads(d["issues"]), "parsed": json.loads(d["parsed"]) if d["parsed"] else None}
-                for d in req.db.execute("SELECT name, kind, status, issues, parsed FROM documents WHERE company_id=? ORDER BY id", (row["id"],))]
+                for d in db.execute("SELECT name, kind, status, issues, parsed FROM documents WHERE company_id=? ORDER BY id", (row["id"],))]
         pack = books.build(as_company(row), docs, RULES, RATES)
         with _cache_lock:
             if len(_cache) > 64:
                 _cache.clear()
             _cache[key] = pack
+    return pack
+
+
+def pack_progress(db, row):
+    """Where the pack stands, for lists of many clients, without rebuilding the books each time. The steps' fingerprints are kept
+    per (company, version of its documents, rules and code), in memory and in the database; decisions are read fresh."""
+    key = (db.execute("PRAGMA database_list").fetchone()[2], row["id"], row["version"])
+    with _cache_lock:
+        kept = _progress.get(key)
+    if kept is None:
+        saved = db.execute("SELECT version, stamp, summary FROM pack_cache WHERE company_id=?", (row["id"],)).fetchone()
+        if saved and saved["version"] == row["version"] and saved["stamp"] == STAMP:
+            kept = json.loads(saved["summary"])
+        else:
+            pack = built_pack(db, row)
+            kept = {"steps": [[s["id"], s["fingerprint"]] for s in pack["steps"]], "blocked": bool(pack["blockers"])}
+            db.execute("INSERT OR REPLACE INTO pack_cache(company_id, version, stamp, summary) VALUES(?,?,?,?)", (row["id"], row["version"], STAMP, json.dumps(kept)))
+        with _cache_lock:
+            if len(_progress) > 5000:
+                _progress.clear()
+            _progress[key] = kept
+    decisions = {d["step"]: d for d in db.execute("SELECT step, state, fingerprint FROM decisions WHERE company_id=?", (row["id"],))}
+    approved = sum(1 for step, print_ in kept["steps"] if step in decisions and decisions[step]["state"] == "approved" and decisions[step]["fingerprint"] == print_)
+    queried = sum(1 for step, _ in kept["steps"] if step in decisions and decisions[step]["state"] == "queried")
+    status = "blocked" if kept["blocked"] else "signed_off" if approved == len(kept["steps"]) else "queries_open" if queried else "in_review" if approved else "ready_for_review"
+    given = db.execute("SELECT fingerprint FROM client_approvals WHERE company_id=?", (row["id"],)).fetchone()
+    current = hashlib.sha256("".join(print_ for _, print_ in kept["steps"]).encode()).hexdigest()[:16]
+    return {"status": status, "approved": approved, "queried": queried, "total": len(kept["steps"]),
+            "client_approval": None if not given else "stale" if given["fingerprint"] != current else "given"}
+
+
+def work_for(db, org_id, today, me, email_on=False):
+    """Everything open across a practice's clients, as tasks derived from what is already recorded. Nothing here is typed in by hand.
+    Sorted so the most pressing is first: overdue (longest overdue first), then by date, then tasks with no date."""
+    staff = [dict(r) for r in db.execute("SELECT id, name, role FROM users WHERE org_id=? AND role IN ('owner','staff') ORDER BY id", (org_id,))]
+    names = {u["id"]: u["name"] for u in staff}
+    tasks, clients = [], []
+    for row in db.execute("SELECT * FROM companies WHERE org_id=? ORDER BY id", (org_id,)).fetchall():
+        cid, mine = row["id"], []
+        w = db.execute("SELECT assignee_id, target_date FROM work WHERE company_id=?", (cid,)).fetchone()
+        who = w["assignee_id"] if w and w["assignee_id"] in names else None        # someone who has left the practice no longer holds the work
+        target = w["target_date"] if w else None
+
+        def add(kind, suffix, title, waiting_on, go, detail="", due=None, pressing=False, done_key=None):
+            left = (acc.day(due) - today).days if due else None
+            urgency = "overdue" if pressing or (left is not None and left < 0) else "none" if left is None else "soon" if left <= SOON_DAYS else "later"
+            mine.append({"key": f"c{cid}:{kind}:{suffix}", "client_id": cid, "client": row["name"], "kind": kind, "title": title, "detail": detail, "waiting_on": waiting_on,
+                         "due": due, "days_left": left, "urgency": urgency, "assignee_id": who, "assignee": names.get(who), "go": go, "done_key": done_key})
+
+        for step in onboarding_of(db, cid)["steps"]:
+            if not step["done"]:
+                add("onboarding", step["id"], "Onboarding: " + step["title"], "client" if step["who"] == "client" else "practice", "checks")
+        for r in db.execute("SELECT id, title, due, status, reminders, escalated, answered_by FROM requests WHERE company_id=? AND status IN ('open','answered') ORDER BY id", (cid,)):
+            if r["status"] == "open":
+                n = r["reminders"]
+                said = f"No answer after {n} reminder{'' if n == 1 else 's'}" if r["escalated"] else "No reminders sent yet" if not n else f"{n} reminder{'' if n == 1 else 's'} sent"
+                add("question", r["id"], r["title"], "client", "checks", said, r["due"], pressing=bool(r["escalated"]))
+            else:
+                add("answer", r["id"], "Read the answer: " + r["title"], "practice", "checks", "Answered by " + r["answered_by"] if r["answered_by"] else "")
+        counts = dict(db.execute("SELECT status, COUNT(*) FROM documents WHERE company_id=? GROUP BY status", (cid,)).fetchall())
+        if counts.get("held"):
+            add("documents", "held", f"Check {counts['held']} document{'' if counts['held'] == 1 else 's'} held back", "practice", "upload")
+        progress = pack_progress(db, row) if counts.get("accepted") else None
+        signed_off = bool(progress and progress["status"] == "signed_off")
+        if progress and not signed_off:
+            add("review", "pack", f"Review the pack: {progress['approved']} of {progress['total']} steps approved", "practice", "report",
+                "Blocked: documents are missing or do not agree" if progress["status"] == "blocked" else f"{progress['queried']} quer{'y' if progress['queried'] == 1 else 'ies'} open" if progress["queried"] else "")
+        if signed_off and progress["client_approval"] != "given":
+            add("approval", "client", "Client to approve the accounts", "client", "report", "The figures changed after they approved" if progress["client_approval"] == "stale" else "")
+        settings = json.loads(row["settings"])
+        dates = acc.filing_deadlines({"year_end": row["period_to"], "first_accounts": settings.get("first_accounts")}, {})      # the same calculation the pack shows
+        done = {r[0] for r in db.execute("SELECT key FROM work_done WHERE company_id=?", (cid,))}
+        for key, field, title in FILING if dates else ():
+            if key not in done:
+                add("filing", key, title, "practice", "report", due=dates[field], done_key=key)
+        if target and not signed_off:
+            add("target", "pack", "Finish the year-end pack", "practice", "report", due=target)
+
+        dated = sorted(t["due"] for t in mine if t["due"])
+        blocked = bool(progress and progress["status"] == "blocked")
+        ours = any(t["waiting_on"] == "practice" and (t["kind"] in ("answer", "documents", "onboarding") or (t["kind"] == "review" and not blocked)) for t in mine)
+        theirs = any(t["waiting_on"] == "client" for t in mine)
+        clients.append({"id": cid, "name": row["name"], "period_to": row["period_to"], "open_tasks": len(mine), "overdue": sum(t["urgency"] == "overdue" for t in mine),
+                        "next_due": dated[0] if dated else None, "waiting_on": "practice" if ours else "client" if theirs else "nobody",
+                        "assignee_id": who, "assignee": names.get(who), "target_date": target})
+        tasks += mine
+    rank = {"overdue": 0, "soon": 1, "later": 1, "none": 2}
+    tasks.sort(key=lambda t: (rank[t["urgency"]], t["due"] is None, t["due"] or "", t["client"].lower(), t["title"].lower()))
+    people = [{"id": u["id"], "name": u["name"]} for u in staff] + ([{"id": None, "name": "Nobody yet"}] if any(t["assignee_id"] is None for t in tasks) else [])
+    for p in people:
+        own = [t for t in tasks if t["assignee_id"] == p["id"]]
+        p.update(open=len(own), overdue=sum(t["urgency"] == "overdue" for t in own), soon=sum(t["urgency"] == "soon" for t in own))
+    months = []
+    for n in range(6):
+        first = acc.add_months(today.replace(day=1), n)
+        month = first.strftime("%Y-%m")
+        months.append({"month": month, "label": first.strftime("%b"), "count": sum(1 for t in tasks if t["due"] and t["due"][:7] == month)})
+    return {"today": today.isoformat(), "email_on": bool(email_on), "me": {"id": me["id"], "role": me["role"]}, "staff": staff, "tasks": tasks, "clients": clients,
+            "summary": {"by_urgency": {k: sum(t["urgency"] == k for t in tasks) for k in ("overdue", "soon", "later", "none")},
+                        "by_waiting": {k: sum(t["waiting_on"] == k for t in tasks) for k in ("client", "practice")}, "by_person": people, "by_month": months}}
+
+
+def pack_for(req, row):
+    pack = built_pack(req.db, row)
     decisions = {d["step"]: d for d in req.db.execute("SELECT * FROM decisions WHERE company_id=?", (row["id"],))}
     steps = []
     for s in pack["steps"]:
@@ -489,7 +673,7 @@ def business_routes(app):
 def make_app(db_path, secure_cookies=False, cfg=None, proxy_hops=0):
     template = (HERE / "template.html").read_text()
     app = web.App(db_path, cfg or CFG, SCHEMA, page=lambda nonce: template.replace("__NONCE__", nonce), secure_cookies=secure_cookies, page_path="/app",
-                  added={"documents": {"from_client": "INTEGER NOT NULL DEFAULT 0"}, "orgs": {"letter_template": "TEXT"}}, proxy_hops=proxy_hops)
+                  added={"documents": {"from_client": "INTEGER NOT NULL DEFAULT 0"}, "orgs": {"letter_template": "TEXT", "chase": "TEXT"}, "requests": {"escalated": "REAL"}}, proxy_hops=proxy_hops)
     if ("documents", "from_client") in app.new_columns:       # an older database: mark what its clients had already sent
         db = store.connect(db_path)
         db.execute("UPDATE documents SET from_client=1 WHERE uploaded_by IN (SELECT id FROM users WHERE role='client')")
@@ -500,10 +684,77 @@ def make_app(db_path, secure_cookies=False, cfg=None, proxy_hops=0):
         rows = req.db.execute("SELECT c.*, (SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status='accepted') AS accepted, "
                               "(SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status IN ('held','rejected')) AS attention "
                               "FROM companies c WHERE c.org_id=? ORDER BY c.id", (req.session["org_id"],)).fetchall()
-        return {"companies": [{**as_company(r), "accepted": r["accepted"], "attention": r["attention"],
+        work = {c["id"]: c for c in work_for(req.db, req.session["org_id"], dt.date.today(), {"id": req.session["user_id"], "role": req.session["role"]})["clients"]}
+        carried = ("assignee_id", "assignee", "target_date", "open_tasks", "overdue", "next_due", "waiting_on")
+        return {"companies": [{**as_company(r), "accepted": r["accepted"], "attention": r["attention"], **{k: work[r["id"]][k] for k in carried},
                                "onboarding": {k: v for k, v in onboarding_of(req.db, r["id"]).items() if k in ("done", "of")}} for r in rows], "limit": plan(req)["clients"]}
 
     app.route("GET", "/api/companies")(listing)
+
+    # ---- work across all clients: who is waiting on whom, what is due, who has it
+    @app.route("GET", "/api/work")
+    def work(req):
+        return work_for(req.db, req.session["org_id"], dt.date.today(), {"id": req.session["user_id"], "role": req.session["role"]},
+                        email_on=req.app.cfg.get("email", {}).get("backend", "off") != "off")
+
+    @app.route("POST", r"/api/companies/(\d+)/work")
+    def work_assign(req):
+        row = company_row(req, req.params[0])
+        open_for_changes(req.db, req.session["org_id"])
+        b = req.json()
+        now = req.db.execute("SELECT assignee_id, target_date FROM work WHERE company_id=?", (row["id"],)).fetchone()
+        who, target = (now["assignee_id"], now["target_date"]) if now else (None, None)
+        if "assignee_id" in b:
+            who = b["assignee_id"]
+            if who is not None and (isinstance(who, bool) or not isinstance(who, int) or not req.db.execute(
+                    "SELECT 1 FROM users WHERE id=? AND org_id=? AND role IN ('owner','staff')", (who, req.session["org_id"])).fetchone()):
+                raise Refused(400, "bad_assignee", "Choose someone who works at this practice.")
+        if "target_date" in b:
+            target = b["target_date"]
+            if target is not None:
+                try:
+                    if not isinstance(target, str) or not 2000 <= acc.day(target).year <= 2100 or acc.day(target).isoformat() != target:
+                        raise ValueError
+                except ValueError:
+                    raise Refused(400, "bad_date", "Give the target date as a real day.")
+        req.db.execute("INSERT OR REPLACE INTO work(company_id, assignee_id, target_date, by_name, at) VALUES(?,?,?,?,?)", (row["id"], who, target, req.session["name"], time.time()))
+        req.log("work_assigned", {"client": row["id"], "assignee": who, "target": target})
+        return {"ok": True}
+
+    @app.route("POST", r"/api/companies/(\d+)/work/done")
+    def work_done(req):
+        row = company_row(req, req.params[0])
+        open_for_changes(req.db, req.session["org_id"])
+        b = req.json()
+        if b.get("key") not in [k for k, _, _ in FILING] or not isinstance(b.get("done"), bool):
+            raise Refused(400, "bad_key", "Say which filing, and whether it is done.")
+        if b["done"]:
+            req.db.execute("INSERT OR REPLACE INTO work_done(company_id, key, by_name, at) VALUES(?,?,?,?)", (row["id"], b["key"], req.session["name"], time.time()))
+        else:
+            req.db.execute("DELETE FROM work_done WHERE company_id=? AND key=?", (row["id"], b["key"]))
+        req.log("filing_marked_done" if b["done"] else "filing_marked_not_done", {"client": row["id"], "key": b["key"]})
+        return {"ok": True}
+
+    @app.route("GET", "/api/practice/chasing")
+    def chasing_get(req):
+        return {**chase_of(req.db, req.session["org_id"]), "email_on": req.app.cfg.get("email", {}).get("backend", "off") != "off"}
+
+    @app.route("POST", "/api/practice/chasing", owner=True)
+    def chasing_set(req):
+        b, new = req.json(), chase_of(req.db, req.session["org_id"])
+        for key, low, high in (("every_days", 1, 30), ("limit", 1, 10)):
+            if key in b:
+                if isinstance(b[key], bool) or not isinstance(b[key], int) or not low <= b[key] <= high:
+                    raise Refused(400, "bad_setting", f"Give a whole number from {low} to {high}.")
+                new[key] = b[key]
+        for key in ("on", "tell_staff"):
+            if key in b:
+                if not isinstance(b[key], bool):
+                    raise Refused(400, "bad_setting", "Say yes or no.")
+                new[key] = b[key]
+        req.db.execute("UPDATE orgs SET chase=? WHERE id=?", (json.dumps(new), req.session["org_id"]))
+        req.log("chasing_settings_changed", new)
+        return {**new, "email_on": req.app.cfg.get("email", {}).get("backend", "off") != "off"}
 
     @app.route("POST", "/api/companies")
     def add(req):
@@ -937,6 +1188,7 @@ def make_app(db_path, secure_cookies=False, cfg=None, proxy_hops=0):
         if not text and not attached:
             raise Refused(400, "empty_answer", "Write an answer or attach a document first.")
         record_answer(req.db, r["id"], req.session["name"], text)
+        tell_staff_of_answer(req.db, req.app.cfg, r, req.session["name"])
         req.log("client_request_answered", {"client": r["company_id"], "request": r["id"]})
         return {"ok": True}
 
@@ -972,6 +1224,7 @@ def make_app(db_path, secure_cookies=False, cfg=None, proxy_hops=0):
         if not name or (not text and not attached):
             raise Refused(400, "empty_answer", "Give your name, and write an answer or attach a document.")
         record_answer(req.db, r["id"], name + " (by link)", text)
+        tell_staff_of_answer(req.db, req.app.cfg, r, name + " (by link)")
         req.log("client_request_answered", {"client": r["company_id"], "request": r["id"], "by": "link"})
         return {"ok": True}
 
@@ -1023,6 +1276,9 @@ def make_app(db_path, secure_cookies=False, cfg=None, proxy_hops=0):
             c["documents"] = [dict(r) for r in req.db.execute("SELECT name, kind, status, size, sha256 FROM documents WHERE company_id=?", (c["id"],))]
             c["decisions"] = [dict(r) for r in req.db.execute("SELECT step, state, note, by_name, at FROM decisions WHERE company_id=?", (c["id"],))]
             c["onboarding"] = {k: v for k, v in onboarding_of(req.db, c["id"]).items() if k != "steps"}
+            w = req.db.execute("SELECT w.assignee_id, u.name AS assignee, w.target_date FROM work w LEFT JOIN users u ON u.id=w.assignee_id WHERE w.company_id=?", (c["id"],)).fetchone()
+            c["work"] = dict(w) if w else {"assignee_id": None, "assignee": None, "target_date": None}
+            c["work_done"] = [dict(r) for r in req.db.execute("SELECT key, by_name, at FROM work_done WHERE company_id=? ORDER BY key", (c["id"],))]
         from lib.shell import audit, identity
         req.log("data_exported")
         body = {"practice": req.session["org_name"], "members": identity.members(req.db, org), "clients": companies, "audit": audit.recent(req.db, org, 5000)}
@@ -1040,6 +1296,7 @@ if __name__ == "__main__":
     parser.add_argument("--requests-per-minute", type=int)
     parser.add_argument("--email", choices=["off", "outbox", "smtp"], help="override the email setting in product.json")
     parser.add_argument("--proxy-hops", type=int, default=0, help="how many proxies you run in front of this server (0 when served directly); see deploy/README.md")
+    parser.add_argument("--chase-minutes", type=float, default=15, help="how often the server itself sends reminders that are due and tells staff when they run out (0 turns this off)")
     parser.add_argument("--cert", help="certificate file: the server then speaks HTTPS itself")
     parser.add_argument("--key", help="private key file for --cert")
     args = parser.parse_args()
@@ -1047,4 +1304,7 @@ if __name__ == "__main__":
     cfg = {**CFG, **({"requests_per_minute": args.requests_per_minute} if args.requests_per_minute else {}),
            **({"email": {**CFG["email"], "backend": args.email}} if args.email else {})}
     print(f"step=serve app=accountant url={'https' if args.cert else 'http'}://{args.host}:{args.port} db={args.db} email={cfg['email']['backend']}", flush=True)
-    make_app(args.db, args.secure_cookies or bool(args.cert), cfg, args.proxy_hops).serve(args.host, args.port, args.cert, args.key)
+    app = make_app(args.db, args.secure_cookies or bool(args.cert), cfg, args.proxy_hops)
+    if args.chase_minutes > 0:
+        threading.Thread(target=chase_forever, args=(args.db, cfg, args.chase_minutes, threading.Event()), daemon=True).start()
+    app.serve(args.host, args.port, args.cert, args.key)

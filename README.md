@@ -77,6 +77,8 @@ python3 scripts/test_all.py                        # every check, in parallel
 python3 scripts/demo_practice.py --out /tmp/demo   # one invented practice, its team and a client, through every function; writes screenshots, a film and route coverage
 ```
 
+Who the screens are for: the practice's own screens are designed for a desktop browser first, and its clients' screens for a phone first (`catalog/uiux.json`, "surfaces"). `scripts/test_workflow_ui.py` runs the practice at desktop size in `--full`, `--security`, `--business`, `--client` and `--demo`, and the client on a phone in `--client`; `scripts/demo_practice.py` does the same. Each side is also checked at the other size: the practice at phone width by the short default run, the client's home on a desktop screen in `--client`.
+
 - `lib/shell/` is the product shell: accounts, sign-in, practices, roles, invites, safe uploads, audit trail, limits. A product switches it on under `shell` in its `product.json`. Its cases are in `goals/product-shell/`.
 - `lib/books.py` turns documents into the pack with fixed rules and the tools in `lib/accounting.py`. No model is called.
 - It reads invoices and bills as UBL XML, and bank statements, a payroll summary and opening balances as CSV. PDFs that carry their own data (Factur-X, ZUGFeRD) are read exactly (needs pypdf). Other PDFs and photos are read by patterns and OCR (needs poppler-utils and tesseract) and wait for a person to check and confirm them.

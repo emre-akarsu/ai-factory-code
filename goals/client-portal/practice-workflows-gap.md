@@ -1,6 +1,6 @@
 # Gap analysis: the work of a small UK practice, and what this product does of it
 
-Written 11 December 2026. "Here" was checked against the code on that day, not from memory. Market claims are vendors' own pages or vendor-sponsored articles unless stated; none was tried hands-on. Scores are the author's judgement, not measurements. Not legal advice.
+Written 11 December 2026, then updated the same day after options A, B and C were built (see "Built since" at the end; the table below is as it stood before). "Here" was checked against the code, not from memory. Market claims are vendors' own pages or vendor-sponsored articles unless stated; none was tried hands-on. Scores are the author's judgement, not measurements. Not legal advice.
 
 ## Short answer on messages and tracking
 
@@ -68,3 +68,11 @@ A, B and C together answer the three questions the product cannot answer today: 
 ## Not found
 
 Independent measurements of how much automatic chasing shortens the wait for records; what share of small UK practices use text messages to chase; any open-source practice-management product to compare against.
+
+## Built since: A, B and C
+
+- **A. Work screen.** Every task across the practice's clients, worked out from their records (onboarding steps, open questions, answers to read, held documents, the pack to review, the client's approval, three filing dates, the target date). Grouped as overdue, due in 14 days, later, no date; sorted by date; each band marked by a shape as well as a colour. Figures across the top, deadlines by month, open tasks by person. An owner sees everyone; a colleague lands on their own tasks.
+- **B. Chasing that runs itself.** The server sends due reminders on its own every 15 minutes (`--chase-minutes`), by each practice's settings (on or off, days between, how many). When the reminders run out the practice is told once and the task turns overdue. The assigned colleague is emailed when a client answers. Still email only, and still nothing is sent while email is off.
+- **C. Assignment.** Each client can be given to a colleague with a target date, from the client list. Filing dates can be marked done.
+
+Rows this changes: 4 Deadlines (now listed across clients, still only the three company dates), 5 Tracking the work (now across clients with an assignee and target date; still no job for next year), 6 Chasing (runs itself, practice-set timing, escalation; still email only), 15 Running the practice (figures and two charts; no capacity planning), 16 Team (assignment; no workload limits). Still missing: 12 Filing, 13 Fees and billing, 14 Keeping clients compliant, and texts, incoming email and a per-client message history.

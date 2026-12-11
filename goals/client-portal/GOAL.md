@@ -22,7 +22,7 @@ A practice's client can send documents, answer the practice's questions and appr
 - A check on the documents becomes a question to the client in one tap.
 - The client can approve the accounts once the practice has signed off, and the approval goes out of date if a figure changes.
 - Clients are emailed when asked, and reminded at most five times.
-- The same screens work at phone width and on a wide screen.
+- The practice's own screens are designed for a desktop browser first; the client's screens for a phone first. Each still works at the other size. Checked by `scripts/test_workflow_ui.py` (practice at desktop size in `--full`, `--security`, `--business`, `--client`; client on a phone in `--client`; practice at phone width in the short default run) and by `scripts/demo_practice.py`.
 
 ## Constraints
 
@@ -31,6 +31,8 @@ A practice's client can send documents, answer the practice's questions and appr
 
 - The client fills in a short company-details form, reads the practice's engagement letter and accepts it by typing their name; the exact text, the name and the time are recorded, and a changed letter asks again.
 - The practice keeps an onboarding record per client: details, letter, identity check (recorded, not performed), HMRC authorisation and clearance, shown as a count on the client list.
+
+- The practice has one Work screen: every task across its clients, sorted by date and marked by urgency, with who has it; reminders go out by themselves and the practice is told when they run out or a client answers.
 
 ## Kill criterion
 

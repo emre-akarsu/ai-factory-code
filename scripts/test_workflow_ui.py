@@ -2,7 +2,12 @@
 """Walk the product in a phone-sized browser, the way a practice would use it, and check what it shows.
 
   test_workflow_ui.py --url http://127.0.0.1:8300/ --scheme light --full --shots /tmp/shots
-  test_workflow_ui.py --url http://127.0.0.1:8300/ --scheme dark          # sample-data path and the UI rules only
+  test_workflow_ui.py --url http://127.0.0.1:8300/ --scheme dark          # sample-data path and the UI rules only, at phone width
+  test_workflow_ui.py --url http://127.0.0.1:8300/ --screen desktop       # the same short run on a desktop screen
+
+The practice's own screens are designed for a desktop browser first and its clients' screens for a phone first (catalog/uiux.json, "surfaces").
+So --full, --security, --business and --demo open the practice's screens at the desktop size unless --screen phone is given; the short default
+run is the practice's screens at phone width unless --screen desktop is given; clients and no-sign-in links are always on a phone.
   test_workflow_ui.py --demo apps/accountant/dist/index.html              # the read-only demo page
 
 Full run: sign up, add a client, upload files one by one and as a zip, read the checks,
@@ -23,6 +28,26 @@ from lib import uiux  # noqa: E402
 import make_company  # noqa: E402
 
 RULES = json.loads((ROOT / "catalog" / "uiux.json").read_text())
+PHONE = {"viewport": RULES["viewport"], "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
+DESKTOP = {"viewport": RULES["desktop_viewport"]}
+
+
+def screens(browser, args, practice_default="desktop"):
+    """Two ways to open a page: as the practice and as its client.
+    The practice's own screens (staff, owners, the operator, visitors to the website) are designed for a desktop browser first, so that is
+    where these walk-throughs run them unless --screen phone is given. A practice's clients, and anyone opening a link that needs no sign-in,
+    are on a phone, always. Returns (practice, client, size_name_for_the_practice)."""
+    size = args.screen or practice_default
+    practice = lambda: browser.new_context(**(DESKTOP if size == "desktop" else PHONE), color_scheme=args.scheme, locale="en-GB")
+    client = lambda: browser.new_context(**PHONE, color_scheme=args.scheme, locale="en-GB")
+    return practice, client, size
+
+
+def screen_is(page, size, who="practice"):
+    """The claim "this ran on a desktop screen" is only worth making if it is checked. Call it once a real page has loaded."""
+    want = (RULES["desktop_viewport"] if size == "desktop" else RULES["viewport"])["width"]
+    got = page.evaluate("window.innerWidth")
+    check(f"{who}_screen_is_{size}", got == want, f"width={got}")
 gbp0 = lambda v: f"£{int(v + 0.5):,}"
 bad = 0
 
@@ -40,7 +65,7 @@ def ui_rules(page, label):
             check(f"ui_{label}_{rule}", results[rule]["ok"], "" if results[rule]["ok"] else results[rule]["detail"])
 
 
-def wait(page, expression, timeout=10000):
+def wait(page, expression, timeout=30000):
     """Poll from outside the page: the page's own security policy forbids evaluating strings inside it."""
     end = time.time() + timeout / 1000
     while time.time() < end:
@@ -57,8 +82,11 @@ def open_step(page, step):
     page.locator(f"#step-{step} .detail").wait_for(state="visible")
 
 
-def view(page, name):
-    page.locator(f"#view-{name}").wait_for(state="visible", timeout=8000)
+SAMPLE_WAIT = 45000      # loading a sample company writes 340 documents; when the whole suite runs, other jobs are loading theirs on the same server
+
+
+def view(page, name, timeout=30000):       # generous: with every job running at once on two cores, one request has taken 27 seconds
+    page.locator(f"#view-{name}").wait_for(state="visible", timeout=timeout)
 
 
 def sign_up(page, name, email, password, practice=None, invite=None):
@@ -74,7 +102,7 @@ def sign_up(page, name, email, password, practice=None, invite=None):
 
 def full(pw, args, files, exp, tmp):
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    ctx = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB")
+    ctx, _, size = screens(browser, args)
     one = ctx()
     page = one.new_page()
     errors = []
@@ -87,6 +115,7 @@ def full(pw, args, files, exp, tmp):
     # -- signed out
     page.goto(args.url)
     view(page, "signin")
+    screen_is(page, size)
     check("starts_at_sign_in", page.locator("#tabs").is_hidden())
     ui_rules(page, "signin")
     page.goto(args.url + "#report"); page.wait_for_timeout(300)
@@ -299,7 +328,7 @@ def full(pw, args, files, exp, tmp):
     gone = page.evaluate(f"fetch('/api/companies/{cid}/pack').then(r => r.status)")
     check("session_ended_on_the_server", gone == 401, f"status={gone}")
     page.fill("#si-email", owner); page.fill("#si-password", "a long enough passphrase"); page.click("#f-signin button[type=submit]")
-    view(page, "clients")
+    view(page, "clients"); page.locator("#client-list .card h3").first.wait_for()       # the screen shows before its list has loaded
     check("signs_back_in", exp["company"]["name"] in page.locator("#client-list").text_content())
     check("no_script_errors", not errors, f"errors={len(errors)}" + (f" first={errors[0][:120]}" if errors else ""))
     browser.close()
@@ -308,18 +337,20 @@ def full(pw, args, files, exp, tmp):
 def quick(pw, args):
     """Sample-data path, then the UI rules on every screen in this colour scheme."""
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    page = browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
+    practice, _, size = screens(browser, args, practice_default="phone")       # this short run is the practice's screens at phone width, unless --screen desktop
+    page = practice().new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     stamp = str(int(time.time() * 1000))[-8:]
     page.goto(args.url); view(page, "signin"); ui_rules(page, "signin")
-    sign_up(page, "Dana Dark", f"dana{stamp}@example.com", "a long enough passphrase", practice="Night Shift Accounts")
+    sign_up(page, "Dana Dark", f"dana{stamp}{size[0]}{args.scheme[0]}@example.com", "a long enough passphrase", practice="Night Shift Accounts")
+    screen_is(page, size)
     view(page, "clients")
-    page.click("#b-sample"); view(page, "upload")
+    page.click("#b-sample"); view(page, "upload", timeout=SAMPLE_WAIT)
     wait(page, "document.getElementById('doc-total').textContent.includes('files')")
     check("sample_data_loads", "340 files" in page.locator("#doc-total").text_content())
     ui_rules(page, "upload")
-    for name in ("checks", "report", "clients", "account"):
+    for name in ("work", "checks", "report", "clients", "account"):
         page.click(f".tabs a[data-view={name}]"); view(page, name); page.wait_for_timeout(400)
         if name == "report":
             open_step(page, "corporation_tax")
@@ -350,7 +381,7 @@ def quick(pw, args):
 
     # -- the VAT-registered sample company
     page.click(".tabs a[data-view=clients]"); view(page, "clients")
-    page.click("#b-sample-vat"); view(page, "upload")
+    page.click("#b-sample-vat"); view(page, "upload", timeout=SAMPLE_WAIT)
     wait(page, "document.getElementById('sub').textContent.includes('Tannery Yard')")
     page.click(".tabs a[data-view=report]"); view(page, "report")
     page.locator("#vat-account").wait_for(state="visible")
@@ -374,11 +405,13 @@ def security(pw, args):
             time.sleep(0.1)
 
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    page = browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
+    practice, _, size = screens(browser, args)
+    page = practice().new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     email = f"sec{str(int(time.time() * 1000))[-8:]}@example.com"
     page.goto(args.url)
+    screen_is(page, size)
     sign_up(page, "Vera Verify", email, "first long passphrase", practice="Careful & Co")
     view(page, "verify")
     check("new_account_must_confirm_email", email in page.locator("#v-note").text_content() and page.locator("#tabs").is_hidden())
@@ -443,19 +476,20 @@ def client_flow(pw, args):
     """The practice on a wide screen and its client on a phone: ask, answer with a document, sign off, approve."""
     import test_scans
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    wide = lambda: browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme=args.scheme, locale="en-GB")
-    phone = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB")
+    wide = lambda: browser.new_context(**DESKTOP, color_scheme=args.scheme, locale="en-GB")       # the practice, at the desktop size in catalog/uiux.json
+    phone = lambda: browser.new_context(**PHONE, color_scheme=args.scheme, locale="en-GB")        # its client
     errors = []
     stamp = str(int(time.time() * 1000))[-8:]
     shot = lambda page, name: page.screenshot(path=str(pathlib.Path(args.shots) / f"{name}.png")) if args.shots else None
     staff = wide().new_page()
     staff.on("pageerror", lambda e: errors.append(str(e)))
     staff.goto(args.url)
+    screen_is(staff, "desktop")
     sign_up(staff, "Petra Partner", f"partner{stamp}@example.com", "a long enough passphrase", practice="Wide Screen & Co")
     view(staff, "clients")
     box = staff.locator("#tabs").bounding_box()
     check("wide_screen_has_a_side_bar", box["x"] < 5 and box["width"] < 260 and box["height"] > 400, f"tabs={int(box['width'])}x{int(box['height'])}")
-    staff.click("#b-sample"); view(staff, "upload")
+    staff.click("#b-sample"); view(staff, "upload", timeout=SAMPLE_WAIT)
     wait(staff, "document.getElementById('doc-total').textContent.includes('files')")
     staff.click(".tabs a[data-view=report]"); view(staff, "report")
     wait(staff, "document.getElementById('kpis').children.length === 4")
@@ -479,6 +513,7 @@ def client_flow(pw, args):
     client.goto(args.url)
     sign_up(client, "Cleo Client", f"cleo{stamp}@example.com", "another long passphrase", invite=code)
     view(client, "portal")
+    screen_is(client, "phone", who="client")
     wait(client, "document.querySelectorAll('#po-requests .card').length > 0")
     check("client_lands_on_their_own_home", "Hello, Cleo" in client.locator("#po-hello").text_content() and "Harbour Lane Studio Ltd" in client.locator("#sub").text_content() and client.locator("#po-open").text_content() == "1")
     tabs = client.evaluate("[...document.querySelectorAll('.tabs a')].filter(a => !a.hidden).map(a => a.dataset.view)")
@@ -647,34 +682,36 @@ def business(pw, args):
     import subprocess
     from lib.shell import identity
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    wide = lambda: browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme=args.scheme, locale="en-GB")
-    phone = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB")
+    practice, _, size = screens(browser, args)
+    other_size = "phone" if size == "desktop" else "desktop"
+    other = lambda: browser.new_context(**(PHONE if size == "desktop" else DESKTOP), color_scheme=args.scheme, locale="en-GB")     # the website is also checked at the other size
     root, errors, stamp = args.url.rsplit("/app", 1)[0], [], str(int(time.time() * 1000))[-8:]
     shot = lambda page, name: page.screenshot(path=str(pathlib.Path(args.shots) / f"{name}.png")) if args.shots else None
 
-    # -- the website, on a phone and on a wide screen
-    page = phone().new_page()
+    # -- the website: a visitor from a practice, at the practice's size; the home page at the other size too
+    page = practice().new_page()
     page.on("pageerror", lambda e: errors.append(str(e)) if "boom for the test" not in str(e) else None)
     page.goto(root + "/")
+    screen_is(page, size)
     check("website_home", "Draft year-end packs" in page.locator("h1").text_content() and page.get_by_role("link", name="Start a free trial").first.get_attribute("href") == "/app#signup")
-    ui_rules(page, "site_home_phone")
-    shot(page, "site-home-phone")
+    ui_rules(page, f"site_home_{size}")
+    shot(page, f"site-home-{size}")
     page.goto(root + "/pricing")
     check("website_pricing_shows_limits_and_no_invented_price", "Price to be set" in page.locator("main").text_content() and "Up to 200 clients" in page.locator("main").text_content())
-    ui_rules(page, "site_pricing_phone")
+    ui_rules(page, f"site_pricing_{size}")
     page.goto(root + "/help"); page.locator("details").first.click()
     check("website_help", page.locator("details").count() >= 9 and page.locator("details p").first.is_visible())
     page.goto(root + "/privacy")
     check("legal_pages_marked_as_drafts", "Draft. Not yet reviewed by a solicitor" in page.locator("main").text_content())
     page.goto(root + "/contact")
-    ui_rules(page, "site_contact_phone")
+    ui_rules(page, f"site_contact_{size}")
     page.fill("#name", "Vera Visitor"); page.fill("#email", "vera@nodot"); page.fill("#subject", "Before I sign up"); page.fill("#body", "Do you handle VAT?"); page.click("button[type=submit]")
     check("contact_form_refuses_a_bad_address_and_keeps_the_text", "valid email address" in page.locator("main").text_content() and page.input_value("#body") == "Do you handle VAT?")
     page.fill("#email", f"vera{stamp}@example.com"); page.click("button[type=submit]")
     check("contact_form_sends", "Thank you" in page.locator("h1").text_content())
-    big = wide().new_page(); big.goto(root + "/")
-    ui_rules(big, "site_home_wide")
-    shot(big, "site-home-wide")
+    big = other().new_page(); big.goto(root + "/")
+    ui_rules(big, f"site_home_{other_size}")
+    shot(big, f"site-home-{other_size}")
 
     # -- sign up from the website; getting started
     page.goto(root + "/"); page.get_by_role("link", name="Start a free trial").first.click()
@@ -685,7 +722,7 @@ def business(pw, args):
     check("getting_started_list_shown", page.locator("#onb-count").text_content() == "0 of 6 done" and page.locator("#onb-list > li").count() == 6)
     ui_rules(page, "getting_started")
     shot(page, "getting-started")
-    page.click("#b-sample"); view(page, "upload"); wait(page, "document.getElementById('doc-total').textContent.includes('files')")
+    page.click("#b-sample"); view(page, "upload", timeout=SAMPLE_WAIT); wait(page, "document.getElementById('doc-total').textContent.includes('files')")
     page.click(".tabs a[data-view=clients]"); view(page, "clients")
     wait(page, "document.getElementById('onb-count').textContent === '2 of 6 done'")
     check("getting_started_ticks_itself", page.locator("#onb-list .pill.ok").count() == 2)
@@ -711,7 +748,7 @@ def business(pw, args):
     page.evaluate("setTimeout(() => { throw new Error('boom for the test'); }, 0)"); page.wait_for_timeout(500)
 
     # -- the operator: made by command, must have two-step sign-in
-    op = wide().new_page()
+    op = practice().new_page()
     op.on("pageerror", lambda e: errors.append(str(e)))
     op.goto(args.url)
     op_email = f"operator{stamp}@example.com"
@@ -730,8 +767,8 @@ def business(pw, args):
     check("operator_sees_requests_and_counts", "First Steps and Partners asks for the practice plan" in text and "Ten clients by March" in text and "Before I sign up" in text and "Zip upload" in text and "340 documents" in text)
     check("operator_sees_app_errors", "boom for the test" in op.locator("#op-errors").text_content())
     check("operator_screen_has_no_way_into_a_practice", op.locator("#view-operator a").count() == 0)
-    ui_rules(op, "operator_wide")
-    shot(op, "operator-wide")
+    ui_rules(op, f"operator_{size}")
+    shot(op, f"operator-{size}")
     op.locator("#op-plans").get_by_role("button", name="Approve").click()
     wait(op, "document.getElementById('op-plans').textContent.includes('None waiting')")
     ticket = op.locator("#op-tickets > li", has_text="Zip upload")
@@ -743,11 +780,11 @@ def business(pw, args):
     check("practice_moved_to_the_paid_plan", "200 clients used" in page.locator("#mb-usage").text_content() and "Support: Zips over 30 MB" in page.locator("#sp-list").text_content())
 
     # -- a trial that has run out: read, do not add
-    late = phone().new_page()
+    late = practice().new_page()
     late.goto(args.url)
     sign_up(late, "Lena Late", f"late{stamp}@example.com", "a long enough passphrase", practice="Late & Co")
     view(late, "clients")
-    late.click("#b-sample"); view(late, "upload"); wait(late, "document.getElementById('doc-total').textContent.includes('files')")
+    late.click("#b-sample"); view(late, "upload", timeout=SAMPLE_WAIT); wait(late, "document.getElementById('doc-total').textContent.includes('files')")
     db = sqlite3.connect(args.db); db.execute("UPDATE orgs SET trial_ends=1 WHERE name='Late & Co'"); db.commit(); db.close()
     late.reload(); view(late, "upload")
     wait(late, "!document.getElementById('notice').hidden")
@@ -763,12 +800,14 @@ def business(pw, args):
 
 def demo(pw, args):
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    page = browser.new_context(viewport=RULES["viewport"], device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
+    practice, _, size = screens(browser, args)              # the read-only demo shows the practice's screens
+    page = practice().new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.goto(pathlib.Path(args.demo).resolve().as_uri())
     page.locator("#client-list .card h3").first.wait_for()
+    screen_is(page, size)
     check("demo_opens_signed_in_with_the_sample_client", "Harbour Lane Studio Ltd" in page.locator("#client-list").text_content() and page.locator("#notice").is_visible())
     page.evaluate("localStorage.clear()")
     page.click(".tabs a[data-view=report]"); view(page, "report")
@@ -800,28 +839,38 @@ def main():
     parser.add_argument("--security", action="store_true")
     parser.add_argument("--client", action="store_true")
     parser.add_argument("--business", action="store_true")
+    parser.add_argument("--screen", choices=["desktop", "phone"], help="size of the practice's own screens: desktop unless given, except the short default run, which is the phone unless given. Clients are always on a phone.")
     parser.add_argument("--db")
     parser.add_argument("--shots")
     args = parser.parse_args()
     if args.shots:
         pathlib.Path(args.shots).mkdir(parents=True, exist_ok=True)
     from playwright.sync_api import sync_playwright
-    with sync_playwright() as pw:
-        if args.demo:
-            demo(pw, args)
-        elif args.security:
-            security(pw, args)
-        elif args.client:
-            client_flow(pw, args)
-        elif args.business:
-            business(pw, args)
-        elif args.full:
-            files, exp = make_company.generate(7)
-            with tempfile.TemporaryDirectory() as tmp:
-                full(pw, args, files, exp, tmp)
-        else:
-            quick(pw, args)
-    print(f"workflow_ui mode={'demo' if args.demo else 'business' if args.business else 'client' if args.client else 'security' if args.security else 'full' if args.full else 'quick'} scheme={args.scheme} status={'pass' if not bad else 'fail'} failed={bad}")
+    try:
+        with sync_playwright() as pw:
+            if args.demo:
+                demo(pw, args)
+            elif args.security:
+                security(pw, args)
+            elif args.client:
+                client_flow(pw, args)
+            elif args.business:
+                business(pw, args)
+            elif args.full:
+                files, exp = make_company.generate(7)
+                with tempfile.TemporaryDirectory() as tmp:
+                    full(pw, args, files, exp, tmp)
+            else:
+                quick(pw, args)
+    except Exception as error:                       # say where the walk-through stopped, in one line a log reader can find
+        import traceback
+        at = [f for f in traceback.extract_tb(error.__traceback__) if f.filename == __file__ and f.name not in ("main", "wait", "view", "sign_up", "open_step")]
+        waiting = [l.strip() for l in str(error).splitlines() if "waiting for" in l or "locator(" in l][:1]
+        print(f"workflow_ui status=fail stopped_at_line={at[-1].lineno if at else '?'} doing={(at[-1].line or '')[:170]!r} error={type(error).__name__} {' '.join(waiting)[:160]}", flush=True)
+        return 1
+    mode = "demo" if args.demo else "business" if args.business else "client" if args.client else "security" if args.security else "full" if args.full else "quick"
+    screen = "desktop+phone" if args.client else args.screen or ("phone" if mode == "quick" else "desktop")
+    print(f"workflow_ui mode={mode} screen={screen} scheme={args.scheme} status={'fail' if bad else 'pass'} failed={bad}", flush=True)
     return 1 if bad else 0
 
 
