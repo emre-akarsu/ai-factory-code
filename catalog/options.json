@@ -115,7 +115,9 @@
   "audit",
   "rate_limit",
   "export_and_delete",
-  "plans"
+  "plans",
+  "email",
+  "two_step"
  ],
  "shell_requires": {
   "organisations": [
@@ -138,6 +140,12 @@
   ],
   "plans": [
    "organisations"
+  ],
+  "email": [
+   "identity"
+  ],
+  "two_step": [
+   "identity"
   ]
  },
  "shell_always_on": [
@@ -153,6 +161,14 @@
  "upload_types": [
   "xml",
   "csv",
-  "zip"
+  "zip",
+  "pdf",
+  "png",
+  "jpg"
+ ],
+ "email_backends": [
+  "off",
+  "outbox",
+  "smtp"
  ]
 }

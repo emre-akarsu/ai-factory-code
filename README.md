@@ -78,12 +78,16 @@ python3 scripts/test_all.py                        # every check, in parallel
 
 - `lib/shell/` is the product shell: accounts, sign-in, practices, roles, invites, safe uploads, audit trail, limits. A product switches it on under `shell` in its `product.json`. Its cases are in `goals/product-shell/`.
 - `lib/books.py` turns documents into the pack with fixed rules and the tools in `lib/accounting.py`. No model is called.
-- It reads invoices and bills as UBL XML, and bank statements, a payroll summary and opening balances as CSV. It does not read PDFs or photos.
-- Companies registered for VAT are refused.
+- It reads invoices and bills as UBL XML, and bank statements, a payroll summary and opening balances as CSV. PDFs and photos are read by patterns and OCR (needs poppler-utils and tesseract) and wait for a person to check and confirm them.
+- VAT-registered companies: standard scheme only. Returns are not prepared or filed.
+- Sign-in: email confirmation and password reset when `shell.email` is switched on, two-step sign-in with an authenticator app, HTTPS with `--cert` and `--key`.
+- `scripts/admin.py` is the operator's tool: change a practice's plan, issue a reset code, take a backup.
+- `deploy/` holds container files that have not been run. `docs/legal/` holds drafts that are not legal advice.
+- If `LLM_BASE_URL` and `LLM_MODEL` are set, a model is asked for the fields the patterns miss on a scanned invoice. This has only been tested against a stand-in server.
 - `apps/accountant/build_demo.py` builds a read-only demo page with the sample company built in.
 - `apps/pack-review/` is the earlier page that shows the eval cases and the found-data comparisons.
 
-Not ready for real clients: it is not hosted, has no HTTPS of its own, no email (so no address check and no password reset), no second sign-in factor and no payments; the sign-in code is home-made and unreviewed; the rules have not been checked by a qualified accountant.
+Not ready for real clients: it is not hosted; no real model has been run; the sign-in code is home-made and unreviewed; the rules have not been checked by a qualified accountant; nothing takes payment; the legal documents are drafts.
 
 ## Run the T1 spike
 

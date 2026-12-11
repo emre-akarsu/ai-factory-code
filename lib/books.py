@@ -17,14 +17,15 @@ import re
 from decimal import Decimal as D, InvalidOperation
 from xml.etree.ElementTree import ParseError
 
-from . import accounting as acc, ubl
+from . import accounting as acc, scans, ubl
 
 LIMITS = [
-    "Companies registered for VAT are not supported.",
+    "VAT: the standard scheme only. Returns are not prepared or filed. Flat rate, cash accounting and VAT on deposits are not handled.",
     "Capital allowances: only the Annual Investment Allowance on equipment bought in the year. No pool brought forward.",
     "Losses, reliefs, stock, loans, hire purchase and foreign currency are not handled.",
     "Payroll figures are taken from the summary uploaded. They are not calculated.",
     "The VAT watch counts only the sales invoices uploaded, so early months miss last year's sales.",
+    "PDFs and photos are read by patterns and OCR, which miss and misread. Every one waits for a person to check it.",
     "Bookkeeping rules are keywords. Anything they do not recognise is sent to a person as a question.",
     "The rules and figures have not been reviewed by a qualified accountant. Nothing is filed.",
 ]
@@ -105,7 +106,20 @@ def _read_csv(data, company):
 
 def read_document(name, data, company):
     """Check one file. Returns kind, status (accepted, held or rejected), issues and the parsed content."""
-    if not name.lower().endswith(".xml"):
+    ext = name.lower().rsplit(".", 1)[-1].replace("jpeg", "jpg")
+    if ext in ("pdf", "png", "jpg"):
+        try:
+            text, how = scans.text_of(ext, data)
+        except scans.Unavailable as tool:
+            return _result("unknown", "rejected", [f"This server cannot read PDFs or photos: {tool} is not installed."])
+        if len(text.strip()) < 20:
+            return _result("unknown", "rejected", ["No text could be read from this file."])
+        found = scans.suggest(text, company["name"], how)
+        note = "Read from a " + ("photo or scan by OCR" if how == "ocr" else "PDF") + ". Check the fields and confirm before it goes into the books."
+        if found["missing"]:
+            note += " Not found: " + ", ".join(f.replace("_", " ") for f in found["missing"]) + "."
+        return _result("scan", "held", [note], {"scan": found})
+    if ext != "xml":
         return _read_csv(data, company)
     try:
         doc = ubl.read(data)
@@ -162,6 +176,7 @@ def build(company, docs, rules, rates):
     def bal(account):
         return sum((a for _, name, a, _, _ in ledger if name == account), D(0))
 
+    registered = bool(company.get("vat_registered"))
     good = [d for d in docs if d["status"] == "accepted"]
     of = lambda kind: [d for d in good if d["kind"] == kind]
     for d in docs:
@@ -181,10 +196,12 @@ def build(company, docs, rules, rates):
 
     # ---- sales invoices
     open_sales, by_month, next_year_sales, numbers = [], collections.defaultdict(D), 0, []
+    vat_out, vat_in, vat_blocked, vat_paid = D(0), D(0), D(0), D(0)
     for d in sorted(of("sales_invoice"), key=lambda x: (x["parsed"]["issue_date"], x["parsed"]["id"])):
         p = d["parsed"]
         sign = -1 if p["kind"] == "CreditNote" else 1
-        date, net, gross = acc.day(p["issue_date"]), sign * D(str(p["net"] if p["net"] is not None else p["payable"])), sign * D(str(p["payable"]))
+        date, gross = acc.day(p["issue_date"]), sign * D(str(p["payable"]))
+        net = sign * D(str(p["net"])) if registered and p["net"] is not None else gross
         delivered = acc.day(p["delivered"]) if p["delivered"] else None
         if date < start:
             ask("out_of_period", "ask", "sales", "Sales invoice dated before the year", f"{p['id']} is dated {p['issue_date']}. It is not in the figures.", gross, [d["name"]])
@@ -199,6 +216,8 @@ def build(company, docs, rules, rates):
         if match:
             numbers.append((match.group(1), int(match.group(2)), len(match.group(2))))
         post(date, "Trade debtors", "Sales", net, d["name"], f"{p['id']} {p['customer']}")
+        post(date, "Trade debtors", "VAT control", gross - net, d["name"], f"{p['id']} VAT charged")
+        vat_out += gross - net
         by_month[date.strftime("%Y-%m")] += net
         if delivered and delivered > end:
             post(end, "Sales", "Deferred income", net, d["name"], f"{p['id']}: invoiced before the work was delivered")
@@ -219,9 +238,9 @@ def build(company, docs, rules, rates):
         for rule in rules["bill_rules"]:
             if re.search(rule["match"], text):
                 if rule.get("capital"):
-                    return ("Equipment cost", True) if gross >= D(str(policy["capitalisation_threshold"])) else (rules["small_equipment_account"], False)
-                return rule["account"], False
-        return None, False
+                    return (("Equipment cost", True) if gross >= D(str(policy["capitalisation_threshold"])) else (rules["small_equipment_account"], False)) + (False,)
+                return rule["account"], False, bool(rule.get("vat_blocked"))
+        return None, False, False
 
     open_bills, assets, seen_bills, next_year_bills, duplicates_total = [], [], {}, 0, D(0)
     for d in sorted(of("bill"), key=lambda x: (x["parsed"]["issue_date"], x["parsed"]["id"], x["name"])):
@@ -234,7 +253,9 @@ def build(company, docs, rules, rates):
             ask("duplicate_bill", "ask", "purchases", "Possible duplicate bill", f"{p['id']} from {p['supplier']} for the same amount was uploaded twice. Only one is in the figures.", gross, [seen_bills[key], d["name"]])
             continue
         seen_bills[key] = d["name"]
-        account, capital = categorise(p, gross)
+        net = sign * D(str(p["net"])) if registered and p["net"] is not None else gross
+        account, capital, blocked = categorise(p, net)
+        cost = gross if blocked or not registered else net
         if account is None:
             account = "Uncategorised costs"
             ask("uncategorised_bill", "ask", "purchases", "No rule fits this bill", f"{p['id']} from {p['supplier']}: {p['lines'][0]['name'] if p['lines'] else 'no description'}. It sits in uncategorised costs until someone says what it is.", gross, [d["name"]])
@@ -244,16 +265,20 @@ def build(company, docs, rules, rates):
             continue
         if date > end:
             if covers and acc.day(covers[0]) <= end:
-                share = D(str(acc.accruals({"unbilled": [{"item": "bill", "amount": str(gross), "covers": list(covers)}]}, facts)["total"]))
+                share = D(str(acc.accruals({"unbilled": [{"item": "bill", "amount": str(cost), "covers": list(covers)}]}, facts)["total"]))
                 post(end, account, "Accruals", share, d["name"], f"{p['id']} {p['supplier']}: cost of the year, billed after it")
             else:
                 next_year_bills += 1
             continue
-        post(date, account, "Trade creditors", gross, d["name"], f"{p['id']} {p['supplier']}")
+        post(date, account, "Trade creditors", cost, d["name"], f"{p['id']} {p['supplier']}")
+        post(date, "VAT control", "Trade creditors", gross - cost, d["name"], f"{p['id']} VAT to reclaim")
+        vat_in += gross - cost
+        if registered and blocked:
+            vat_blocked += gross - net
         if capital:
-            assets.append({"item": f"{p['lines'][0]['name']} ({p['id']})", "cost": str(gross), "accumulated_brought_forward": "0", "acquired": p["issue_date"]})
+            assets.append({"item": f"{p['lines'][0]['name']} ({p['id']})", "cost": str(cost), "accumulated_brought_forward": "0", "acquired": p["issue_date"]})
         elif covers and acc.day(covers[1]) > end:
-            carried = D(str(acc.prepayments({"payments": [{"amount": str(gross), "covers": list(covers)}]}, facts)["prepayment"]))
+            carried = D(str(acc.prepayments({"payments": [{"amount": str(cost), "covers": list(covers)}]}, facts)["prepayment"]))
             post(end, "Prepayments", account, carried, d["name"], f"{p['id']} {p['supplier']}: part paid for next year")
         if sign > 0:
             open_bills.append({"id": p["id"], "key": party_key(p["supplier"]), "party": p["supplier"], "amount": gross, "date": date, "name": d["name"]})
@@ -307,6 +332,8 @@ def build(company, docs, rules, rates):
                 post(date, "Bank", account, amount, ref, line["description"])
             else:
                 post(date, account, "Bank", target, ref, line["description"])
+            if account == "VAT control":
+                vat_paid += -amount
             if account == "Director's loan account":
                 loan_running += -amount
                 loan_peak = max(loan_peak, loan_running)
@@ -314,7 +341,7 @@ def build(company, docs, rules, rates):
                 personal_total += target
                 ask("personal_spend", "ask", "directors_loan", "Looks like personal spending", f"{line['description']} on {line['date']}. It has been charged to the director's loan account. Confirm with the director.", target, [ref])
             elif rule and account == "Deferred income":
-                ask("deposit", "ask", "revenue_cut_off", "Deposit received", f"{line['description']} on {line['date']} is held as income for next year. Confirm the work was still to be done at the year end.", target, [ref])
+                ask("deposit", "ask", "revenue_cut_off", "Deposit received", f"{line['description']} on {line['date']} is held as income for next year. Confirm the work was still to be done at the year end." + (" VAT may be due on a deposit when it is received: not worked out here." if registered else ""), target, [ref])
             elif not rule:
                 ask("payment_no_document" if amount < 0 else "receipt_no_document", "ask", "bank", "Money out with no document" if amount < 0 else "Money in with no document",
                     f"{line['description']} on {line['date']}. Nothing uploaded explains it, so it sits in suspense. Ask the client.", target, [ref])
@@ -407,7 +434,10 @@ def build(company, docs, rules, rates):
         y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
     vat = acc.vat_threshold({"threshold": str(threshold), "rolling_12_month_taxable_turnover": rolling}, facts)
     latest = D(str(rolling[-1]["total"])) if rolling else D(0)
-    if vat["must_register"]:
+    vat_owed = -bal("VAT control")
+    if registered:
+        pass
+    elif vat["must_register"]:
         ask("vat_registration", "blocker", "vat_watch", "Turnover has passed the VAT threshold", f"Rolling turnover passed {m(threshold)} at {vat['exceeded_at']}. HMRC must be told by {vat['notify_by']}. This product does not handle VAT.")
     elif latest >= threshold * D("0.9"):
         ask("vat_close", "ask", "vat_watch", "Close to the VAT threshold", f"Sales for the last 12 months are {m(latest)}, within 10% of {m(threshold)}. Watch it monthly.", latest)
@@ -466,6 +496,9 @@ def build(company, docs, rules, rates):
         ("corporation_tax", "Tax", "Corporation Tax", "From profit in the accounts to tax due.", ("Tax due", m(tax)),
          _rows(*[(b["label"], b["value"]) for b in bridge], ("Rate applied", f"{float(rate) * 100:g}%" if rate else "Main rate less marginal relief"),
                ("Marginal relief", tax_out.get("marginal_relief", 0.0)), ("Payment due", tax_out.get("payment_due", "Not worked out"), "date"))),
+        ("vat_watch", "Tax", "VAT account", "VAT charged on sales, VAT reclaimed on bills, and what is owed to HMRC at the year end. Returns are not prepared here.", ("Owed to HMRC" if vat_owed >= 0 else "Owed by HMRC", m(abs(vat_owed))),
+         _rows(("VAT charged on sales", m(vat_out)), ("VAT reclaimed on bills", m(vat_in)), ("VAT that cannot be reclaimed (entertaining)", m(vat_blocked)),
+               ("Paid to HMRC in the year", m(vat_paid)), ("Balance at the year end", m(abs(vat_owed))))) if registered else
         ("vat_watch", "Tax", "VAT threshold watch", "Sales for the last 12 months against the VAT registration threshold.", ("Sales, last 12 months", m(latest)),
          _rows(("Threshold", m(threshold)), ("Room left", m(threshold - latest)), ("Must register", "Yes" if vat["must_register"] else "No"))),
         ("balance_sheet", "Accounts", "Balance sheet", "What the company owns and owes at the year end. The two sides must agree.", ("Net assets", m(net_assets)),
@@ -492,7 +525,8 @@ def build(company, docs, rules, rates):
                       "by_kind": {"Sales invoices": kinds["sales_invoice"], "Bills": kinds["bill"], "Bank statements": kinds["bank_statement"],
                                   "Payroll summaries": kinds["payroll"], "Opening balances": kinds["opening_balances"]}},
         "kpis": {"turnover": m(turnover), "profit_before_tax": m(profit), "corporation_tax": m(tax), "net_assets": m(net_assets), "bank": m(bal("Bank"))},
-        "months": months, "vat": {"threshold": m(threshold), "rolling": rolling, "must_register": vat["must_register"], "latest": m(latest)},
+        "months": months, "vat": {"threshold": m(threshold), "rolling": rolling, "must_register": vat["must_register"], "latest": m(latest), "registered": registered,
+                                  "account": {"charged": m(vat_out), "reclaimed": m(vat_in), "blocked": m(vat_blocked), "paid": m(vat_paid), "owed": m(vat_owed)}},
         "pnl": pnl, "bridge": bridge, "taxable_profits": m(taxable), "profit_after_tax": m(after_tax), "dividends": m(dividends),
         "balance": {"fixed_assets": m(fixed), "owns": owns, "owes": owes, "current_assets": m(current), "creditors": m(creditors), "net_assets": m(net_assets),
                     "capital_and_reserves": m(capital), "balances": balances,

@@ -1,0 +1,37 @@
+---
+name: client-portal
+stage: T0
+parent: ai-accountant-e2e
+pass_threshold: 1.00
+budget_usd: 0
+---
+
+# Goal: the client's side
+
+Asked for by the owner on 11 December 2026: an app for the accountancy's customers that works on web and phone, after researching competitors.
+
+## Objective
+
+A practice's client can send documents, answer the practice's questions and approve the finished accounts from a phone or a computer, and sees nothing that is not theirs.
+
+## Done means
+
+- The practice invites a client to one company with a one-use code.
+- The client sees what is waiting for them, answers in words or with a document, and sees what happened to each file.
+- A check on the documents becomes a question to the client in one tap.
+- The client can approve the accounts once the practice has signed off, and the approval goes out of date if a figure changes.
+- Clients are emailed when asked, and reminded at most five times.
+- The same screens work at phone width and on a wide screen.
+
+## Constraints
+
+- Open source only. No outside messaging, app store or e-signature service.
+- A client reaches nothing but their own company, enforced by the server.
+
+## Kill criterion
+
+Proposed, owner to confirm: if fewer than half of the pilot practices' clients sign in within two weeks of being invited, the portal is the wrong channel and capture by email is built instead.
+
+## Out of scope
+
+See teardown.md, "Left out, and why".

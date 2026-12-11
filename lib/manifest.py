@@ -95,6 +95,8 @@ def shell_errors(shell, catalog):
         if not isinstance(up, dict) or not up.get("types") or any(t not in catalog["upload_types"] for t in up["types"]) \
                 or not all(number(up.get(k)) and up[k] > 0 for k in ("max_file_kb", "max_zip_mb", "max_zip_entries")):
             errors.add("bad_value:shell.uploads")
+    if "email" in on and (not isinstance(shell.get("email"), dict) or shell["email"].get("backend") not in catalog["email_backends"]):
+        errors.add("bad_value:shell.email")
     if "plans" in on and (not isinstance(shell.get("plans"), dict) or "trial" not in shell["plans"]):
         errors.add("bad_value:shell.plans")
     return errors

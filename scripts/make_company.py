@@ -70,8 +70,14 @@ def ubl(doc_id, date, supplier, customer, lines, vat=D(0), period=None, delivere
     return text.encode(), shown + tax
 
 
-def generate(seed=7):
-    """Return (files, expected). files maps a path to bytes."""
+def generate(seed=7, vat=False):
+    """Return (files, expected). files maps a path to bytes. vat=True makes the same year for a second, VAT-registered company."""
+    global NAME
+    NAME = "Tannery Yard Design Ltd" if vat else "Harbour Lane Studio Ltd"
+    reg = vat                                             # bill() below has its own "vat" (the rate), so the flag gets another name
+    company = {**COMPANY, "name": NAME, "vat_registered": reg}
+    vatq = collections.defaultdict(D)                     # VAT owed for each quarter: charged on sales less reclaimed on bills
+    quarter = lambda d: (d.year, (d.month - 1) // 3)
     rng = random.Random(seed)
     files, bank, t = {}, [], collections.defaultdict(D)
     counts = collections.Counter()
@@ -104,7 +110,7 @@ def generate(seed=7):
     for s in sales:
         number += 2 if number == 86 else 1          # INV-0087 is never issued: a gap to find
         s["id"] = f"INV-{number:04d}"
-        data, gross = ubl(s["id"], s["date"], NAME, s["customer"], [(s["line"], s["net"])], delivered=s.get("delivered"))
+        data, gross = ubl(s["id"], s["date"], NAME, s["customer"], [(s["line"], s["net"])], vat=V if vat else D(0), delivered=s.get("delivered"))
         files[f"sales/{s['id']}.xml"] = data
         counts["sales_files"] += 1
         plant = s.get("plant")
@@ -113,6 +119,7 @@ def generate(seed=7):
                 t["Sales"] += s["net"]; t["Accrued income"] += s["net"]
             continue
         t["Sales"] += s["net"]; t["invoiced_in_year"] += s["net"]; counts["sales_in_year"] += 1
+        vatq[quarter(s["date"])] += gross - s["net"]; t["vat_charged"] += gross - s["net"]
         if plant == "deferred":
             t["Sales"] -= s["net"]; t["Deferred income"] += s["net"]
         paid = s["date"] + dt.timedelta(days=rng.randint(7, 35))
@@ -131,12 +138,16 @@ def generate(seed=7):
         data, gross = ubl(doc_id, date, supplier, NAME, [(line, net)], vat=vat, period=period)
         files[f"bills/{doc_id}.xml"] = data
         counts["bill_files"] += 1
+        cost = q(net) if reg and account != "Client entertaining" else gross
         if plant == "accrual":
-            t[account] += gross; t["Accruals"] += gross
+            t[account] += cost; t["Accruals"] += cost
             return doc_id, gross
         if plant == "next_year":
             return doc_id, gross
-        t[account] += gross; counts["bills_in_year"] += 1
+        t[account] += cost; counts["bills_in_year"] += 1
+        vatq[quarter(date)] -= gross - cost; t["vat_reclaimed"] += gross - cost
+        if reg and account == "Client entertaining":
+            t["vat_blocked"] += gross - q(net)
         when = date + dt.timedelta(days=delay)
         if when > END:
             t["Trade creditors"] += gross
@@ -218,6 +229,10 @@ def generate(seed=7):
                                (dt.date(2026, 1, 27), "FP UNKNOWN REF 5521", "275.00")]:
         bank.append((when, what, D(amount))); t["Suspense"] -= D(amount)
     bank.append((dt.date(2026, 3, 20), "DEPOSIT QUAYSIDE BREWERY", D(1500))); t["Deferred income"] += D(1500)
+    if vat:                                               # quarterly VAT: paid a month and a week after each quarter; the last falls after the year end
+        for (y, qn), due in [((2025, 1), dt.date(2025, 8, 7)), ((2025, 2), dt.date(2025, 11, 7)), ((2025, 3), dt.date(2026, 2, 7))]:
+            bank.append((due, "HMRC VAT", -vatq[(y, qn)])); t["vat_paid"] += vatq[(y, qn)]
+        t["VAT control"] = vatq[(2026, 0)]
 
     # --- bank statements, one a month
     bank.sort(key=lambda b: (b[0], b[1]))
@@ -246,8 +261,9 @@ def generate(seed=7):
     # --- expected answers, added up independently of the engine
     t["Equipment cost"] += D(3600)
     months_held = {"VC-0001": 9, "FCS-0001": 5}
-    additions = q(1250 * D("1.2")) + q(800 * D("1.2"))
-    depreciation = q(D(3600) / 3) + sum((q(q(D(n) * D("1.2")) / 36 * months_held[k]) for k, n in (("VC-0001", 1250), ("FCS-0001", 800))), D(0))
+    uplift = D(1) if vat else D("1.2")
+    additions = q(1250 * uplift) + q(800 * uplift)
+    depreciation = q(D(3600) / 3) + sum((q(q(D(n) * uplift) / 36 * months_held[k]) for k, n in (("VC-0001", 1250), ("FCS-0001", 800))), D(0))
     expense_accounts = ["Rent", "Software and subscriptions", "Telephone and internet", "Light and heat", "Direct costs", "Travel", "Office costs",
                         "Insurance", "Accountancy", "Client entertaining", "Uncategorised costs", "Wages and salaries", "Employer National Insurance", "Bank charges"]
     costs = sum((t[a] for a in expense_accounts), D(0)) + depreciation
@@ -257,13 +273,14 @@ def generate(seed=7):
     assert D(0) < taxable <= D(50000)
     fixed = t["Equipment cost"] - D(1200) - depreciation
     current = t["Trade debtors"] + t["Accrued income"] + t["Prepayments"] + t["Director's loan account"] + t["Suspense"] + t["Bank"]
-    creditors = t["Trade creditors"] + t["Accruals"] + t["Deferred income"] + t["PAYE and NI"] + tax
+    creditors = t["Trade creditors"] + t["Accruals"] + t["Deferred income"] + t["PAYE and NI"] + tax + t["VAT control"]
     capital = D(100) + D(11500) + profit - tax - t["Dividends"]
     assert q(fixed + current - creditors) == q(capital), (fixed + current - creditors, capital)
     assert D(70000) < t["invoiced_in_year"] < D(89000), t["invoiced_in_year"]
     f = lambda x: float(q(x))
     expected = {
-        "company": COMPANY,
+        "company": company,
+        "vat": {"charged": f(t["vat_charged"]), "reclaimed": f(t["vat_reclaimed"]), "blocked": f(t["vat_blocked"]), "paid": f(t["vat_paid"]), "owed": f(t["VAT control"])},
         "documents": {"accepted": counts["sales_files"] + counts["bill_files"] + 12 + 2, "held": 2, "rejected": 5},
         "accounts": {a: f(t[a]) for a in ["Sales"] + expense_accounts},
         "depreciation": f(depreciation), "equipment_additions": f(additions), "profit_before_tax": f(profit),
@@ -275,7 +292,7 @@ def generate(seed=7):
                           "suspense": f(t["Suspense"])},
         "dividends": f(t["Dividends"]), "invoiced_in_year": f(t["invoiced_in_year"]),
         "queries": {"duplicate_bill": 2, "personal_spend": 3, "payment_no_document": 2, "receipt_no_document": 1, "uncategorised_bill": 1,
-                    "invoice_number_gap": 1, "old_debt": 1, "deferred_income": 1, "deposit": 1, "directors_loan": 1, "held_document": 2},
+                    "invoice_number_gap": 1, "old_debt": 1, "deferred_income": 1, "deposit": 1, "directors_loan": 1, "held_document": 2, "vat_close": 0 if vat else 1},
         "duplicates_total": f(t["duplicates_total"]), "personal_spend_total": f(t["personal_spend"]), "missing_invoice_number": "INV-0087",
         "deadlines": {"companies_house_accounts_due": "2026-12-31", "corporation_tax_payment_due": "2027-01-01", "company_tax_return_due": "2027-03-31"},
         "counts": {"sales_in_year": counts["sales_in_year"], "bills_in_year": counts["bills_in_year"], "bank_lines": len(bank), "files": len(files)},
@@ -295,8 +312,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--vat", action="store_true", help="the VAT-registered company instead")
     args = parser.parse_args()
-    files, expected = generate(args.seed)
+    files, expected = generate(args.seed, args.vat)
     out = pathlib.Path(args.out)
     for name, data in files.items():
         (out / name).parent.mkdir(parents=True, exist_ok=True)

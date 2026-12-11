@@ -19,6 +19,12 @@ def sniff(data):
     head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
     if data[:4] == b"PK\x03\x04":
         return "zip"
+    if data[:5] == b"%PDF-":
+        return "pdf"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
     if head.startswith(b"<"):
         return "xml"
     if b"\x00" in data[:4096]:
@@ -38,7 +44,7 @@ def check(name, data, cfg):
     kind = sniff(data)
     if kind != "zip" and len(data) > limit:
         raise Refused(413, "file_too_large", f"The file is larger than {limit // 1024} KB.")
-    ext = pathlib.PurePosixPath(name).suffix.lower().lstrip(".")
+    ext = pathlib.PurePosixPath(name).suffix.lower().lstrip(".").replace("jpeg", "jpg")
     if kind is None or kind not in cfg.get("types", []) or ext != kind:
         raise Refused(415, "type_not_allowed", "Only " + ", ".join(cfg.get("types", [])) + " files are accepted, and the content must match the file name.")
     if kind == "xml" and BAD_XML.search(data):

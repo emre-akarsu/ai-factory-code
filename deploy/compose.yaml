@@ -1,0 +1,23 @@
+# Not run by the factory's tests. Set DOMAIN to a name that points at this machine; Caddy (Apache 2.0) then fetches an HTTPS certificate for it.
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - app-data:/data
+    environment:
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN} --to app:8300
+    volumes:
+      - caddy-data:/data
+    depends_on: [app]
+volumes:
+  app-data:
+  caddy-data:

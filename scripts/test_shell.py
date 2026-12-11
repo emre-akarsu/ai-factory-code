@@ -23,6 +23,88 @@ def check(name, ok, detail=""):
     print(f"shell check={name} status={'pass' if ok else 'fail'} {detail}".rstrip())
 
 
+def https_and_mail():
+    import socket, socketserver, ssl, subprocess, threading, urllib.request
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        # -- HTTPS with a certificate made for this test; the client checks it properly against that certificate
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(tmp / "key.pem"), "-out", str(tmp / "cert.pem"), "-days", "1",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"], check=True, capture_output=True)
+        app = server.make_app(tmp / "tls.db")
+        httpd = app.server("127.0.0.1", 0, str(tmp / "cert.pem"), str(tmp / "key.pem"))
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(tmp / "cert.pem"))))
+        with opener.open(f"https://localhost:{port}/api/health", timeout=10) as r:
+            check("https_served_and_certificate_checked", r.status == 200 and json.loads(r.read()) == {"ok": True})
+            check("https_sets_strict_transport", "max-age" in (r.headers.get("Strict-Transport-Security") or ""))
+        body = json.dumps({"email": "tls@example.com", "password": "tls long passphrase", "name": "T", "practice": "T"}).encode()
+        with opener.open(urllib.request.Request(f"https://localhost:{port}/api/signup", data=body, headers={"Content-Type": "application/json"}), timeout=10) as r:
+            check("https_cookie_is_secure", "; Secure" in r.headers["Set-Cookie"])
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://localhost:{port}/api/health", timeout=5); plain = True
+        except Exception:
+            plain = False
+        check("plain_http_refused_on_the_https_port", not plain)
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ssl.create_default_context())).open(f"https://localhost:{port}/api/health", timeout=5); trusted = True
+        except Exception:
+            trusted = False
+        check("unknown_certificate_not_trusted_by_default", not trusted)
+        httpd.shutdown()
+
+        # -- real SMTP conversation with a stand-in mail server on this machine
+        got = []
+
+        class Sink(socketserver.StreamRequestHandler):
+            def handle(self):
+                self.wfile.write(b"220 sink\r\n")
+                data = False
+                lines = []
+                for raw in self.rfile:
+                    line = raw.decode(errors="replace").rstrip("\r\n")
+                    if data:
+                        if line == ".":
+                            data = False; got.append("\n".join(lines)); self.wfile.write(b"250 ok\r\n")
+                        else:
+                            lines.append(line)
+                    elif line.upper().startswith("DATA"):
+                        data = True; self.wfile.write(b"354 go\r\n")
+                    elif line.upper().startswith("QUIT"):
+                        self.wfile.write(b"221 bye\r\n"); return
+                    else:
+                        self.wfile.write(b"250 ok\r\n")
+
+        sink = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Sink)
+        threading.Thread(target=sink.serve_forever, daemon=True).start()
+        cfg = {**server.CFG, "email": {"backend": "smtp", "verify": True, "from": "no-reply@example.com", "smtp": {"host": "127.0.0.1", "port": sink.server_address[1], "starttls": False}}}
+        app = server.make_app(tmp / "mail.db", cfg=cfg)
+        status, headers, data = app.handle("POST", "/api/signup", {"Content-Type": "application/json"}, json.dumps({"email": "pat@example.com", "password": "pat long passphrase", "name": "Pat", "practice": "Pat & Co"}).encode(), "x")
+        me, sid = json.loads(data), headers["Set-Cookie"].split(";")[0]
+        check("signup_waits_for_email_confirmation", status == 201 and me["verified"] is False)
+        code = got[0].split("code is: ")[1].split()[0] if got and "code is: " in got[0] else ""
+        check("confirmation_email_really_sent", len(code) == 8 and "To: pat@example.com" in got[0] and "From: no-reply@example.com" in got[0])
+        raw = sqlite3.connect(tmp / "mail.db")
+        check("sent_codes_not_kept_in_the_outbox", raw.execute("SELECT sent, body FROM outbox").fetchall() == [(1, "")] and code not in str(raw.execute("SELECT * FROM codes").fetchall()))
+        status, _, data = app.handle("POST", "/api/verify", {"Content-Type": "application/json", "Cookie": sid, "X-CSRF": me["csrf"]}, json.dumps({"code": code}).encode(), "x")
+        check("code_from_the_email_confirms_the_address", status == 200 and json.loads(data)["verified"] is True)
+        sink.shutdown()
+        down = {**cfg, "email": {**cfg["email"], "smtp": {"host": "127.0.0.1", "port": 1, "starttls": False}}}
+        app = server.make_app(tmp / "down.db", cfg=down)
+        status, _, _ = app.handle("POST", "/api/signup", {"Content-Type": "application/json"}, json.dumps({"email": "q@example.com", "password": "q long passphrase", "name": "Q", "practice": "Q"}).encode(), "x")
+        check("mail_server_down_does_not_break_signup", status == 201 and sqlite3.connect(tmp / "down.db").execute("SELECT sent FROM outbox").fetchall() == [(0,)])
+
+        # -- a database made before these features gets the new columns
+        old = sqlite3.connect(tmp / "old.db")
+        old.executescript("CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'trial', created REAL NOT NULL);"
+                          "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, pw BLOB NOT NULL, salt BLOB NOT NULL, org_id INTEGER NOT NULL, role TEXT NOT NULL, created REAL NOT NULL);"
+                          "INSERT INTO orgs VALUES(1,'Old',  'trial', 0); INSERT INTO users VALUES(1,'old@example.com','Old',x'00',x'00',1,'owner',0);")
+        old.commit(); old.close()
+        server.make_app(tmp / "old.db")
+        row = sqlite3.connect(tmp / "old.db").execute("SELECT verified, totp_on FROM users").fetchone()
+        check("older_database_upgraded_in_place", row == (1, 0))
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "t.db"
@@ -61,6 +143,7 @@ def main():
         db.close()
         codes = [app.handle("GET", "/api/health", {}, b"", "9.9.9.9")[0] for _ in range(45)]
         check("request_limit_per_address", codes.count(200) == 40 and codes[-1] == 429 and app.handle("GET", "/api/health", {}, b"", "8.8.8.8")[0] == 200)
+    https_and_mail()
     cfg = {**server.CFG["uploads"], "max_zip_entries": 3}
     import io, zipfile
     buffer = io.BytesIO()

@@ -74,7 +74,7 @@ def sign_up(page, name, email, password, practice=None, invite=None):
 
 def full(pw, args, files, exp, tmp):
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    ctx = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True)
+    ctx = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB")
     one = ctx()
     page = one.new_page()
     errors = []
@@ -106,11 +106,11 @@ def full(pw, args, files, exp, tmp):
 
     # -- add a client
     page.fill("#c-name", exp["company"]["name"]); page.fill("#c-from", "2025-04-01"); page.fill("#c-to", "2026-03-31"); page.fill("#c-employees", "2")
-    page.check("#c-vat"); page.click("#f-client button[type=submit]")
+    page.fill("#c-to", "2026-06-30"); page.click("#f-client button[type=submit]")
     page.locator("#c-err").wait_for(state="visible")
-    check("vat_registered_client_refused", "VAT" in page.locator("#c-err").text_content())
+    check("period_over_twelve_months_refused", "12 months" in page.locator("#c-err").text_content())
     ui_rules(page, "clients")
-    page.uncheck("#c-vat"); page.click("#f-client button[type=submit]")
+    page.fill("#c-to", "2026-03-31"); page.click("#f-client button[type=submit]")
     view(page, "upload")
     wait(page, "document.getElementById('doc-total').textContent !== ''")
     check("client_added_and_opened", exp["company"]["name"] in page.locator("#sub").text_content() and "None yet" in page.locator("#doc-total").text_content())
@@ -157,7 +157,7 @@ def full(pw, args, files, exp, tmp):
     # -- checks
     page.click(".tabs a[data-view=checks]"); view(page, "checks")
     wait(page, "document.getElementById('chk-status').textContent === 'Questions to answer'")
-    want_checks = sum(exp["queries"].values()) + 2        # plus the suspense and VAT warnings
+    want_checks = sum(exp["queries"].values()) + 1        # plus the suspense warning
     check("checks_counted", page.locator("#chk-block").text_content() == "0" and page.locator("#chk-ask").text_content() == str(want_checks) and page.locator("#chk-list .card").count() == want_checks)
     text = page.locator("#chk-list").text_content()
     for needle in [exp["missing_invoice_number"], "Possible duplicate bill", "Looks like personal spending", "Money out with no document", "Close to the VAT threshold", "The director owes the company money"]:
@@ -181,6 +181,8 @@ def full(pw, args, files, exp, tmp):
     check("balance_sheet_balances", page.locator("#sheet-ok").text_content() == "Balances" and gbp0(b["bank"]) in page.locator("#sheet").text_content())
     check("vat_chart_drawn", gbp0(exp["invoiced_in_year"]) in page.locator("#vat-readout").text_content() and "£90,000" in page.locator("#vat-readout").text_content())
     check("deadlines_shown", "31 Dec 2026" in page.locator("#line").text_content() and "1 Jan 2027" in page.locator("#line").text_content())
+    row = page.locator("#line li").first.bounding_box()
+    check("deadline_rows_are_one_line_each", row["height"] < 60, f"height={int(row['height'])}")
     shot("report")
     open_step(page, "sales")
     check("step_opens_with_figures", gbp0(b["trade_debtors"])[:-1] in page.locator("#step-sales .detail").text_content())
@@ -262,8 +264,11 @@ def full(pw, args, files, exp, tmp):
     check("change_without_the_app_token_refused", forged == 403, f"status={forged}")
     other.fill("#c-name", "<img src=x onerror=window.hacked=1> Ltd"); other.fill("#c-from", "2025-01-01"); other.fill("#c-to", "2025-12-31")
     other.click("#f-client button[type=submit]"); view(other, "upload")
-    other.goto(args.url + "#clients"); view(other, "clients"); other.locator("#client-list .card h3").first.wait_for()
-    check("hostile_name_shown_as_text", "<img src=x" in other.locator("#client-list h3").first.text_content() and other.evaluate("window.hacked") is None and other.locator("#client-list img").count() == 0)
+    other.goto(args.url + "#clients"); view(other, "clients")
+    wait(other, "document.getElementById('client-list').textContent.includes('Ltd')")       # the list, not the empty-state card drawn before it loads
+    shown = other.locator("#client-list h3").first.text_content()
+    check("hostile_name_shown_as_text", "<img src=x" in shown and other.evaluate("window.hacked") is None and other.locator("#client-list img").count() == 0,
+          "" if "<img src=x" in shown else f"heading={shown[:60]!r} hacked={other.evaluate('window.hacked')} images={other.locator('#client-list img').count()}")
     for _ in range(2):
         other.click("#b-sample"); other.wait_for_timeout(900); other.goto(args.url + "#clients"); view(other, "clients")
     other.click("#b-sample"); other.locator("#flash").wait_for(state="visible")
@@ -298,7 +303,7 @@ def full(pw, args, files, exp, tmp):
 def quick(pw, args):
     """Sample-data path, then the UI rules on every screen in this colour scheme."""
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    page = browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True).new_page()
+    page = browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     stamp = str(int(time.time() * 1000))[-8:]
@@ -316,13 +321,225 @@ def quick(pw, args):
         ui_rules(page, name)
         if args.shots:
             page.screenshot(path=str(pathlib.Path(args.shots) / f"{args.scheme}-{name}.png"))
+    # -- a PDF invoice: held, checked on screen, confirmed
+    import test_scans
+    with tempfile.TemporaryDirectory() as tmp:
+        (pathlib.Path(tmp) / "paperbark-october.pdf").write_bytes(test_scans.pdf("A")[0])
+        page.click(".tabs a[data-view=upload]"); view(page, "upload")
+        page.set_input_files("#file", str(pathlib.Path(tmp) / "paperbark-october.pdf"))
+        wait(page, "document.getElementById('up-problems') && document.getElementById('up-problems').textContent === '1'", timeout=20000)
+    row = page.locator("#doc-list > li", has_text="paperbark-october.pdf")
+    row.get_by_role("button", name="Check and confirm").click()
+    row.locator("select").wait_for(state="visible")
+    values = row.evaluate("li => [...li.querySelectorAll('input, select')].map(e => e.value)")
+    check("pdf_fields_offered_for_checking", values == ["bill", "Paperbark Supplies Ltd", "PB-7001", "2025-10-14", "120.00", "24.00", "144.00", "Printer paper and toner"], "" if len(values) == 8 else f"got={values}")
+    ui_rules(page, "scan_form")
+    if args.shots:
+        row.scroll_into_view_if_needed(); page.screenshot(path=str(pathlib.Path(args.shots) / f"{args.scheme}-scan-form.png"))
+    row.locator("input[id$=-gross]").fill("150.00"); row.get_by_role("button", name="Confirm and add to the books").click()
+    row.locator(".err").wait_for(state="visible")
+    check("pdf_sums_must_add_up", "must equal" in row.locator(".err").text_content())
+    row.locator("input[id$=-gross]").fill("144.00"); row.get_by_role("button", name="Confirm and add to the books").click()
+    page.locator("#flash").wait_for(state="visible")
+    check("pdf_confirmed_from_the_screen", "Confirmed" in page.locator("#flash").text_content())
+
+    # -- the VAT-registered sample company
+    page.click(".tabs a[data-view=clients]"); view(page, "clients")
+    page.click("#b-sample-vat"); view(page, "upload")
+    wait(page, "document.getElementById('sub').textContent.includes('Tannery Yard')")
+    page.click(".tabs a[data-view=report]"); view(page, "report")
+    page.locator("#vat-account").wait_for(state="visible")
+    check("vat_account_shown", page.locator("#h-vat").text_content() == "VAT account" and "£3,971.10" in page.locator("#vat-account").text_content() and "£17,430.00" in page.locator("#vat-account").text_content())
+    check("vat_company_balances", page.locator("#sheet-ok").text_content() == "Balances")
+    ui_rules(page, "report_vat")
+    check("no_script_errors", not errors, f"errors={len(errors)}" + (f" first={errors[0][:120]}" if errors else ""))
+    browser.close()
+
+
+def security(pw, args):
+    """Email confirmation, two-step sign-in, recovery code, password change and reset, through the screens. Needs --db and a server started with --email outbox."""
+    import sqlite3
+    from lib.shell import identity
+
+    def mailed(address):
+        for _ in range(40):
+            row = sqlite3.connect(args.db).execute("SELECT body FROM outbox WHERE to_addr=? ORDER BY id DESC LIMIT 1", (address,)).fetchone()
+            if row and "code is: " in row[0]:
+                return row[0].split("code is: ")[1].split()[0]
+            time.sleep(0.1)
+
+    browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    page = browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    email = f"sec{str(int(time.time() * 1000))[-8:]}@example.com"
+    page.goto(args.url)
+    sign_up(page, "Vera Verify", email, "first long passphrase", practice="Careful & Co")
+    view(page, "verify")
+    check("new_account_must_confirm_email", email in page.locator("#v-note").text_content() and page.locator("#tabs").is_hidden())
+    ui_rules(page, "verify")
+    page.goto(args.url + "#report"); page.wait_for_timeout(300)
+    check("nothing_else_opens_until_confirmed", page.locator("#view-verify").is_visible())
+    page.fill("#v-code", "WRONGONE"); page.click("#f-verify button[type=submit]"); page.locator("#v-err").wait_for(state="visible")
+    check("wrong_email_code_refused", "wrong" in page.locator("#v-err").text_content())
+    page.fill("#v-code", mailed(email)); page.click("#f-verify button[type=submit]")
+    view(page, "clients")
+    check("email_confirmed_from_the_screen", page.locator("#tabs").is_visible())
+
+    page.click(".tabs a[data-view=account]"); view(page, "account")
+    wait(page, "document.getElementById('ts-status').textContent === 'Password only'")
+    page.click("#b-ts-setup"); page.locator("#ts-secret").wait_for(state="visible")
+    secret = page.locator("#ts-secret").text_content().replace(" ", "")
+    ui_rules(page, "account_security")
+    page.fill("#ts-code", "000000"); page.click("#b-ts-on"); page.locator("#ts-err").wait_for(state="visible")
+    check("wrong_authenticator_code_refused", "wrong" in page.locator("#ts-err").text_content())
+    page.fill("#ts-code", identity.totp_now(secret)); page.click("#b-ts-on"); page.locator("#ts-recovery").wait_for(state="visible")
+    recovery = page.locator("#ts-recovery").text_content().split()
+    check("two_step_on_with_recovery_codes", page.locator("#ts-status").text_content() == "Two-step on" and len(recovery) == 8)
+    if args.shots:
+        page.locator("#security-card").scroll_into_view_if_needed(); page.screenshot(path=str(pathlib.Path(args.shots) / "security.png"))
+    page.fill("#pw-current", "first long passphrase"); page.fill("#pw-new", "second long passphrase"); page.click("#f-password button[type=submit]")
+    page.locator("#flash").wait_for(state="visible")
+    check("password_changed_from_the_screen", "Password changed" in page.locator("#flash").text_content())
+    page.click("#b-signout"); view(page, "signin")
+
+    page.fill("#si-email", email); page.fill("#si-password", "second long passphrase"); page.click("#f-signin button[type=submit]")
+    page.locator("#si-code-field").wait_for(state="visible")
+    check("sign_in_asks_for_the_second_step", page.locator("#view-signin").is_visible())
+    page.fill("#si-code", "111111"); page.click("#f-signin button[type=submit]"); page.locator("#si-err").wait_for(state="visible")
+    check("wrong_second_step_refused", "wrong" in page.locator("#si-err").text_content())
+    page.fill("#si-code", recovery[0]); page.click("#f-signin button[type=submit]")
+    view(page, "clients")
+    check("recovery_code_signs_in", True)
+    page.click(".tabs a[data-view=account]"); view(page, "account"); page.click("#b-signout"); view(page, "signin")
+    page.fill("#si-email", email); page.fill("#si-password", "second long passphrase"); page.click("#f-signin button[type=submit]")
+    page.locator("#si-code-field").wait_for(state="visible")
+    page.fill("#si-code", recovery[0]); page.click("#f-signin button[type=submit]"); page.locator("#si-err").wait_for(state="visible")
+    check("recovery_code_works_only_once", page.locator("#view-signin").is_visible())
+
+    page.goto(args.url + "#reset"); view(page, "reset")
+    ui_rules(page, "reset")
+    page.fill("#r-email", email); page.click("#f-reset-ask button[type=submit]"); page.locator("#f-reset-set").wait_for(state="visible")
+    page.fill("#r-code", mailed(email)); page.fill("#r-password", "short"); page.click("#f-reset-set button[type=submit]"); page.locator("#r2-err").wait_for(state="visible")
+    check("reset_refuses_a_weak_password", "10 characters" in page.locator("#r2-err").text_content())
+    page.fill("#r-password", "third long passphrase"); page.click("#f-reset-set button[type=submit]")
+    view(page, "signin")
+    check("password_reset_from_the_screen", "Password changed" in page.locator("#flash").text_content())
+    page.fill("#si-password", "third long passphrase"); page.click("#f-signin button[type=submit]")
+    page.locator("#si-code-field").wait_for(state="visible")
+    page.fill("#si-code", recovery[1]); page.click("#f-signin button[type=submit]")
+    view(page, "clients")
+    check("signs_in_with_the_reset_password_and_second_step", page.locator("#title").text_content() == "Careful & Co")
+    check("no_script_errors", not errors, f"errors={len(errors)}" + (f" first={errors[0][:120]}" if errors else ""))
+    browser.close()
+
+
+def client_flow(pw, args):
+    """The practice on a wide screen and its client on a phone: ask, answer with a document, sign off, approve."""
+    import test_scans
+    browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    wide = lambda: browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme=args.scheme, locale="en-GB")
+    phone = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB")
+    errors = []
+    stamp = str(int(time.time() * 1000))[-8:]
+    shot = lambda page, name: page.screenshot(path=str(pathlib.Path(args.shots) / f"{name}.png")) if args.shots else None
+    staff = wide().new_page()
+    staff.on("pageerror", lambda e: errors.append(str(e)))
+    staff.goto(args.url)
+    sign_up(staff, "Petra Partner", f"partner{stamp}@example.com", "a long enough passphrase", practice="Wide Screen & Co")
+    view(staff, "clients")
+    box = staff.locator("#tabs").bounding_box()
+    check("wide_screen_has_a_side_bar", box["x"] < 5 and box["width"] < 260 and box["height"] > 400, f"tabs={int(box['width'])}x{int(box['height'])}")
+    staff.click("#b-sample"); view(staff, "upload")
+    wait(staff, "document.getElementById('doc-total').textContent.includes('files')")
+    staff.click(".tabs a[data-view=report]"); view(staff, "report")
+    wait(staff, "document.getElementById('kpis').children.length === 4")
+    cols = staff.evaluate("getComputedStyle(document.getElementById('view-report')).gridTemplateColumns.split(' ').length")
+    check("wide_report_is_two_columns", cols == 2 and staff.evaluate("getComputedStyle(document.getElementById('kpis')).gridTemplateColumns.split(' ').length") == 4)
+    ui_rules(staff, "wide_report")
+    shot(staff, "wide-report")
+    staff.click(".tabs a[data-view=checks]"); view(staff, "checks")
+    wait(staff, "document.querySelectorAll('#chk-list .card').length > 0")
+    staff.locator("#chk-list .card", has_text="Money out with no document").first.get_by_role("button", name="Ask the client about this").click()
+    check("check_becomes_a_question_in_one_tap", staff.input_value("#rq-title") == "Money out with no document" and "send the paperwork" in staff.input_value("#rq-detail"))
+    staff.fill("#rq-due", "2026-05-01"); staff.click("#f-request button[type=submit]")
+    staff.locator("#rq-list li").first.wait_for()
+    check("request_sent_to_the_client", "Waiting for the client" in staff.locator("#rq-list").text_content())
+    ui_rules(staff, "wide_checks")
+    staff.click("#b-client-invite"); staff.locator("#client-invite-code").wait_for(state="visible")
+    code = staff.locator("#client-invite-code").text_content()
+
+    client = phone().new_page()
+    client.on("pageerror", lambda e: errors.append(str(e)))
+    client.goto(args.url)
+    sign_up(client, "Cleo Client", f"cleo{stamp}@example.com", "another long passphrase", invite=code)
+    view(client, "portal")
+    wait(client, "document.querySelectorAll('#po-requests .card').length > 0")
+    check("client_lands_on_their_own_home", "Hello, Cleo" in client.locator("#po-hello").text_content() and "Harbour Lane Studio Ltd" in client.locator("#sub").text_content() and client.locator("#po-open").text_content() == "1")
+    tabs = client.evaluate("[...document.querySelectorAll('.tabs a')].filter(a => !a.hidden).map(a => a.dataset.view)")
+    check("client_sees_only_home_and_account", tabs == ["portal", "account"], f"tabs={tabs}")
+    client.goto(args.url + "#report"); client.wait_for_timeout(300)
+    check("client_cannot_open_the_practice_screens", client.locator("#view-portal").is_visible() and client.locator("#view-report").is_hidden())
+    denied = client.evaluate("Promise.all(['/api/companies', '/api/audit', '/api/members'].map(u => fetch(u).then(r => r.status)))")
+    check("client_refused_by_the_server_too", denied == [403, 403, 403], f"statuses={denied}")
+    ui_rules(client, "portal_phone")
+    card = client.locator("#po-requests .card").first
+    card.get_by_role("button", name="Send answer").click(); card.locator(".err").wait_for(state="visible")
+    check("empty_answer_refused", "first" in card.locator(".err").text_content())
+    with tempfile.TemporaryDirectory() as tmp:
+        (pathlib.Path(tmp) / "halloran-invoice.pdf").write_bytes(test_scans.pdf("B")[0])
+        (pathlib.Path(tmp) / "october-bill.pdf").write_bytes(test_scans.pdf("A")[0])
+        card.locator("input[type=file]").set_input_files(str(pathlib.Path(tmp) / "halloran-invoice.pdf"))
+        wait(client, "document.querySelector('#po-requests .card').textContent.includes('Attached: halloran-invoice.pdf')", timeout=20000)
+        client.locator("#po-requests .card textarea").first.fill("He fixed the studio door. Invoice attached.")
+        client.locator("#po-requests .card").first.get_by_role("button", name="Send answer").click()
+        wait(client, "document.querySelector('#po-requests .card .pill').textContent === 'Sent'")
+        check("client_answers_with_a_document", client.locator("#po-open").text_content() == "0")
+        client.set_input_files("#po-file", str(pathlib.Path(tmp) / "october-bill.pdf"))
+        wait(client, "document.getElementById('po-sent').textContent === '2'", timeout=20000)
+    check("client_sees_what_happened_to_each_file", client.locator("#po-uploads").text_content().count("With your accountant to check") == 2)
+    shot(client, "portal-phone")
+
+    staff.reload(); view(staff, "checks")
+    wait(staff, "document.getElementById('rq-list').textContent.includes('Answered')")
+    check("practice_sees_the_answer_and_the_document", "He fixed the studio door" in staff.locator("#rq-list").text_content() and "halloran-invoice.pdf" in staff.locator("#rq-list").text_content())
+    done = staff.evaluate("""(async () => { const p = await (await fetch('/api/companies/' + S.cid + '/pack')).json(); let last;
+        for (const st of p.steps) last = await (await fetch('/api/companies/' + S.cid + '/steps/' + st.id + '/decision', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': S.me.csrf}, body: JSON.stringify({state: 'approved'})})).json();
+        return last.status; })()""")
+    staff.click(".tabs a[data-view=report]"); view(staff, "report")
+    wait(staff, "document.getElementById('pack-status').textContent === 'Signed off'")
+    check("practice_signs_off_every_step", done == "signed_off" and staff.locator("#n-client").text_content() == "Not given")
+
+    client.reload(); view(client, "portal")
+    client.locator("#po-approve .card").wait_for()
+    check("client_shown_the_figures_to_approve", "£3,741.23" in client.locator("#po-approve").text_content() and "Waiting for you" in client.locator("#po-approve").text_content())
+    ui_rules(client, "portal_approve")
+    client.fill("#ap-name", "Cleo Client"); client.locator("#po-approve").get_by_role("button", name="Approve").click(); client.locator("#ap-err").wait_for(state="visible")
+    check("approval_needs_the_tick", "Tick the box" in client.locator("#ap-err").text_content())
+    client.check("#ap-agree"); client.locator("#po-approve").get_by_role("button", name="Approve").click()
+    wait(client, "document.querySelector('#po-approve .pill').textContent === 'Approved'")
+    check("client_approves_the_accounts", "Approved by Cleo Client" in client.locator("#po-approve").text_content())
+    staff.reload(); view(staff, "report")
+    wait(staff, "document.getElementById('n-client').textContent.startsWith('By Cleo Client')")
+    check("practice_sees_the_client_approval", True)
+    staff.click(".tabs a[data-view=account]"); view(staff, "account"); staff.locator("#audit li").first.wait_for()
+    check("client_actions_in_the_activity_record", "client approved accounts" in staff.locator("#audit").text_content() and "client request answered" in staff.locator("#audit").text_content())
+
+    big = wide().new_page()
+    big.goto(args.url); view(big, "signin")
+    big.fill("#si-email", f"cleo{stamp}@example.com"); big.fill("#si-password", "another long passphrase"); big.click("#f-signin button[type=submit]")
+    view(big, "portal"); big.locator("#po-approve .card").wait_for()
+    cols = big.evaluate("getComputedStyle(document.getElementById('view-portal')).gridTemplateColumns.split(' ').length")
+    check("client_home_on_a_wide_screen", cols == 2)
+    ui_rules(big, "portal_wide")
+    shot(big, "portal-wide")
     check("no_script_errors", not errors, f"errors={len(errors)}" + (f" first={errors[0][:120]}" if errors else ""))
     browser.close()
 
 
 def demo(pw, args):
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    page = browser.new_context(viewport=RULES["viewport"], device_scale_factor=2, is_mobile=True, has_touch=True).new_page()
+    page = browser.new_context(viewport=RULES["viewport"], device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -356,6 +573,9 @@ def main():
     parser.add_argument("--demo")
     parser.add_argument("--scheme", default="light", choices=["light", "dark"])
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--security", action="store_true")
+    parser.add_argument("--client", action="store_true")
+    parser.add_argument("--db")
     parser.add_argument("--shots")
     args = parser.parse_args()
     if args.shots:
@@ -364,13 +584,17 @@ def main():
     with sync_playwright() as pw:
         if args.demo:
             demo(pw, args)
+        elif args.security:
+            security(pw, args)
+        elif args.client:
+            client_flow(pw, args)
         elif args.full:
             files, exp = make_company.generate(7)
             with tempfile.TemporaryDirectory() as tmp:
                 full(pw, args, files, exp, tmp)
         else:
             quick(pw, args)
-    print(f"workflow_ui mode={'demo' if args.demo else 'full' if args.full else 'quick'} scheme={args.scheme} status={'pass' if not bad else 'fail'} failed={bad}")
+    print(f"workflow_ui mode={'demo' if args.demo else 'client' if args.client else 'security' if args.security else 'full' if args.full else 'quick'} scheme={args.scheme} status={'pass' if not bad else 'fail'} failed={bad}")
     return 1 if bad else 0
 
 

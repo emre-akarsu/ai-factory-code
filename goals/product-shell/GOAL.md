@@ -26,6 +26,9 @@ The owner, for each product. The first product on it is the AI accountant, used 
 - Uploads are checked for type, size and unsafe content before anything reads them.
 - Every sign-in, upload, decision, download and deletion is written to a record that shows if it has been altered.
 - An owner can download everything the practice holds and delete it all.
+- Where email is switched on, a new address must be confirmed by a mailed code, and a forgotten password can be reset by one.
+- A person can add a second sign-in step from an authenticator app, with one-use recovery codes.
+- The server can speak HTTPS itself, given a certificate.
 - A plan sets how many clients and documents a practice may hold.
 - The shell is switched on in the product config, and the config checker refuses a shell that is half on.
 
@@ -42,8 +45,8 @@ Proposed, owner to confirm: if the second product needs changes to more than a q
 
 ## Out of scope
 
-- Email: address verification, password reset by email, notifications.
-- A second sign-in factor, single sign-on and passkeys.
-- Taking payments. Plans are limits only; nothing charges anyone.
-- Hosting, HTTPS certificates, backups and monitoring. These belong to the infra repo.
+- Single sign-on and passkeys. Two-step sign-in with an authenticator app is in.
+- Taking payments. Plans are limits only; an operator changes a practice's plan with `scripts/admin.py`.
+- Running a mail server. The shell sends through whichever SMTP server the config names.
+- Hosting, certificates from a public authority, backups on a schedule and monitoring. `deploy/` has untested starting files.
 - A security review by someone who did not write it.

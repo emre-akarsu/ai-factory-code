@@ -24,7 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
-from lib import accounting as acc, books  # noqa: E402
+from lib import accounting as acc, books, scans  # noqa: E402
 from lib.shell import Refused, uploads, web  # noqa: E402
 import make_company  # noqa: E402
 
@@ -43,8 +43,52 @@ CREATE TABLE IF NOT EXISTS decisions(company_id INTEGER NOT NULL REFERENCES comp
   note TEXT NOT NULL, fingerprint TEXT NOT NULL, by_name TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(company_id, step));
 """
 KIND_LABEL = {"sales_invoice": "Sales invoice", "bill": "Bill", "bank_statement": "Bank statement", "payroll": "Payroll summary",
-              "opening_balances": "Opening balances", "unknown": "Not recognised"}
+              "opening_balances": "Opening balances", "scan": "Scanned invoice", "unknown": "Not recognised"}
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, title TEXT NOT NULL, detail TEXT NOT NULL,
+  due TEXT, status TEXT NOT NULL DEFAULT 'open', created_by TEXT NOT NULL, at REAL NOT NULL, answer TEXT NOT NULL DEFAULT '', answered_by TEXT NOT NULL DEFAULT '', answered_at REAL,
+  reminders INTEGER NOT NULL DEFAULT 0, last_reminder REAL);
+CREATE TABLE IF NOT EXISTS request_documents(request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS client_approvals(company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, by_name TEXT NOT NULL, at REAL NOT NULL, fingerprint TEXT NOT NULL);
+"""
+CLIENT_WORDS = {"accepted": "Received", "held": "With your accountant to check", "rejected": "Could not be used"}
 _cache, _cache_lock = {}, threading.Lock()
+
+
+def request_rows(db, company_id):
+    out = []
+    for r in db.execute("SELECT * FROM requests WHERE company_id=? ORDER BY (status='closed'), id DESC", (company_id,)):
+        docs = [d[0] for d in db.execute("SELECT d.name FROM request_documents x JOIN documents d ON d.id=x.document_id WHERE x.request_id=?", (r["id"],))]
+        out.append({"id": r["id"], "title": r["title"], "detail": r["detail"], "due": r["due"], "status": r["status"], "asked_by": r["created_by"], "at": r["at"],
+                    "answer": r["answer"], "answered_by": r["answered_by"], "answered_at": r["answered_at"], "documents": docs, "reminders": r["reminders"]})
+    return out
+
+
+def client_emails(db, company_id):
+    return [r[0] for r in db.execute("SELECT email FROM users WHERE role='client' AND scope_id=?", (company_id,))]
+
+
+def pack_print(pack):
+    return hashlib.sha256("".join(s["fingerprint"] for s in pack["steps"]).encode()).hexdigest()[:16]
+
+
+def approval_of(db, company_id, pack):
+    row = db.execute("SELECT * FROM client_approvals WHERE company_id=?", (company_id,)).fetchone()
+    return {"by": row["by_name"], "at": row["at"], "stale": row["fingerprint"] != pack_print(pack)} if row else None
+
+
+def remind_due(db, cfg, now=None, every_days=3, limit=5):
+    """Email clients about requests still open. At most `limit` reminders each, `every_days` apart; answering stops them."""
+    from lib.shell import mail
+    now, sent = now or time.time(), 0
+    for r in db.execute("SELECT r.*, c.name AS company FROM requests r JOIN companies c ON c.id=r.company_id WHERE r.status='open' AND r.reminders<?", (limit,)).fetchall():
+        if now - (r["last_reminder"] or r["at"]) < every_days * 86400:
+            continue
+        for email in client_emails(db, r["company_id"]):
+            mail.send(db, cfg, email, f"Reminder: {r['title']}", f"Your accountant is still waiting for this for {r['company']}:\n\n{r['title']}\n{r['detail']}\n\nSign in to answer.")
+            sent += 1
+        db.execute("UPDATE requests SET reminders=reminders+1, last_reminder=? WHERE id=?", (now, r["id"]))
+    return sent
 
 
 def company_row(req, company_id):
@@ -74,8 +118,6 @@ def create_company(req, b):
         raise Refused(400, "bad_period", "The accounting period must end after it starts and be no longer than 12 months.")
     if start.isoformat() < RATES["corporation_tax"]["valid_for_periods_starting_on_or_after"]:
         raise Refused(400, "bad_period", "Periods starting before 1 April 2023 are not supported: the tax rates held here do not cover them.")
-    if b.get("vat_registered"):
-        raise Refused(400, "vat_not_supported", "Companies registered for VAT are not supported yet.")
     try:
         employees, associated = int(b.get("employees") or 0), int(b.get("associated_companies") or 0)
     except (TypeError, ValueError):
@@ -84,7 +126,7 @@ def create_company(req, b):
         raise Refused(400, "bad_number", "Employees and associated companies must be whole numbers.")
     if req.db.execute("SELECT COUNT(*) FROM companies WHERE org_id=?", (req.session["org_id"],)).fetchone()[0] >= plan(req)["clients"]:
         raise Refused(402, "plan_limit", f"This plan allows {plan(req)['clients']} clients. Remove one or change plan.")
-    settings = {"employees": employees, "associated_companies": associated, "vat_registered": False, "first_accounts": bool(b.get("first_accounts"))}
+    settings = {"employees": employees, "associated_companies": associated, "vat_registered": bool(b.get("vat_registered")), "first_accounts": bool(b.get("first_accounts"))}
     cid = req.db.execute("INSERT INTO companies(org_id, name, period_from, period_to, settings, created) VALUES(?,?,?,?,?,?)",
                          (req.session["org_id"], name, start.isoformat(), end.isoformat(), json.dumps(settings), time.time())).lastrowid
     req.log("client_added", {"client": cid, "name": name})
@@ -100,10 +142,14 @@ def ingest(req, row, name, data):
         items = [(uploads.clean_name(name), why)]
     db = req.db
     have = db.execute("SELECT COUNT(*) FROM documents WHERE company_id=? AND status!='rejected'", (cid,)).fetchone()[0]
+    known = {r[0] for r in db.execute("SELECT sha256 FROM documents WHERE company_id=? AND status!='rejected'", (cid,))}
+    # read every file before taking the write lock: OCR can take seconds and must not hold up other practices
+    read = {n: books.read_document(inner, item, company) for n, (inner, item) in enumerate(items)
+            if not isinstance(item, Refused) and hashlib.sha256(item).hexdigest() not in known}
     db.execute("BEGIN IMMEDIATE")
     try:
         seen = {r[0] for r in db.execute("SELECT sha256 FROM documents WHERE company_id=? AND status!='rejected'", (cid,))}
-        for inner, item in items:
+        for n, (inner, item) in enumerate(items):
             if isinstance(item, Refused):
                 result, item = {"kind": "unknown", "status": "rejected", "issues": [item.message], "parsed": None}, b""
             else:
@@ -113,7 +159,7 @@ def ingest(req, row, name, data):
                 elif have >= plan(req)["documents_per_client"]:
                     result = {"kind": "unknown", "status": "rejected", "issues": ["This client has reached the plan's document limit."], "parsed": None}
                 else:
-                    result = books.read_document(inner, item, company)
+                    result = read.get(n) or books.read_document(inner, item, company)
             keep = result["status"] != "rejected"
             if keep:
                 seen.add(hashlib.sha256(item).hexdigest())
@@ -152,7 +198,9 @@ def pack_for(req, row):
     approved = sum(1 for s in steps if s["decision"] and s["decision"]["state"] == "approved" and not s["decision"]["stale"])
     queried = sum(1 for s in steps if s["decision"] and s["decision"]["state"] == "queried")
     status = "blocked" if pack["blockers"] else "signed_off" if approved == len(steps) else "queries_open" if queried else "in_review" if approved else "ready_for_review"
-    return {**{k: v for k, v in pack.items() if k != "ledger"}, "steps": steps, "status": status, "approved": approved, "queried": queried}, pack["ledger"]
+    out = {**{k: v for k, v in pack.items() if k != "ledger"}, "steps": steps, "status": status, "approved": approved, "queried": queried}
+    out["client_approval"] = approval_of(req.db, row["id"], out)
+    return out, pack["ledger"]
 
 
 def money(v):
@@ -205,7 +253,7 @@ def make_app(db_path, secure_cookies=False, cfg=None):
 
     @app.route("POST", "/api/sample")
     def sample(req):
-        files, expected = make_company.generate(7)
+        files, expected = make_company.generate(7, bool(req.json().get("vat")))
         cid = create_company(req, expected["company"])
         out = ingest(req, company_row(req, cid), "sample-documents.zip", make_company.bundle(files))
         return 201, {"id": cid, "counts": out["counts"]}
@@ -234,7 +282,7 @@ def make_app(db_path, secure_cookies=False, cfg=None):
             about = (f"{p.get('id')} · {p.get('issue_date')} · {p.get('customer') if d['kind'] == 'sales_invoice' else p.get('supplier')}" if "issue_date" in p
                      else f"{p['from']} to {p['to']} · {len(p['lines'])} lines" if "lines" in p else f"{len(p['rows'])} rows" if "rows" in p else "")
             out.append({"id": d["id"], "name": d["name"], "kind": KIND_LABEL[d["kind"]], "status": d["status"], "issues": json.loads(d["issues"]), "about": about,
-                        "amount": p.get("payable") if "issue_date" in p else None})
+                        "amount": p.get("payable") if "issue_date" in p else None, "scan": p.get("scan") if d["status"] == "held" else None})
         return {"documents": out}
 
     @app.route("DELETE", r"/api/companies/(\d+)/documents")
@@ -258,6 +306,22 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         req.db.execute("UPDATE companies SET version=version+1 WHERE id=?", (d["company_id"],))
         req.log("document_deleted", {"client": d["company_id"], "name": d["name"]})
         return {"ok": True}
+
+    @app.route("POST", r"/api/documents/(\d+)/confirm")
+    def confirm(req):
+        d = document(req)
+        if d["status"] != "held" or "scan" not in json.loads(d["parsed"] or "{}"):
+            raise Refused(409, "nothing_to_confirm", "Only a scanned invoice that is waiting can be confirmed.")
+        row = company_row(req, d["company_id"])
+        try:
+            kind, parsed = scans.confirmed(req.json(), as_company(row))
+        except ValueError as why:
+            raise Refused(400, "bad_fields", str(why))
+        parsed["confirmed_by"] = req.session["name"]
+        req.db.execute("UPDATE documents SET kind=?, status='accepted', issues='[]', parsed=? WHERE id=?", (kind, json.dumps(parsed), d["id"]))
+        req.db.execute("UPDATE companies SET version=version+1 WHERE id=?", (row["id"],))
+        req.log("scanned_invoice_confirmed", {"client": row["id"], "name": d["name"], "number": parsed["id"]})
+        return {"ok": True, "kind": KIND_LABEL[kind]}
 
     @app.route("GET", r"/api/documents/(\d+)/file")
     def download(req):
@@ -312,6 +376,117 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         req.log("ledger_downloaded", {"client": row["id"]})
         return 200, out.getvalue(), {"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": f"attachment; filename=\"ledger-{row['id']}.csv\""}
 
+    # ---- the practice's side of working with its client
+    @app.route("POST", r"/api/companies/(\d+)/client-invites")
+    def client_invite(req):
+        row = company_row(req, req.params[0])
+        from lib.shell import identity
+        return 201, {"code": identity.create_invite(req.db, req.session, "client", scope_id=row["id"])}
+
+    @app.route("GET", r"/api/companies/(\d+)/requests")
+    def requests_list(req):
+        row = company_row(req, req.params[0])
+        return {"requests": request_rows(req.db, row["id"]), "client_users": len(client_emails(req.db, row["id"]))}
+
+    @app.route("POST", r"/api/companies/(\d+)/requests")
+    def request_add(req):
+        row = company_row(req, req.params[0])
+        b = req.json()
+        title, detail, due = " ".join(str(b.get("title") or "").split())[:120], str(b.get("detail") or "").strip()[:1000], str(b.get("due") or "")[:10] or None
+        if not title:
+            raise Refused(400, "bad_request", "Give the request a short title.")
+        if due:
+            try:
+                acc.day(due)
+            except ValueError:
+                raise Refused(400, "bad_request", "The due date cannot be read.")
+        rid = req.db.execute("INSERT INTO requests(company_id, title, detail, due, created_by, at) VALUES(?,?,?,?,?,?)", (row["id"], title, detail, due, req.session["name"], time.time())).lastrowid
+        from lib.shell import mail
+        for email in client_emails(req.db, row["id"]):
+            mail.send(req.db, req.app.cfg, email, f"{req.session['org_name']} needs something from you", f"{title}\n\n{detail}\n\nSign in to answer.")
+        req.log("client_request_sent", {"client": row["id"], "request": rid})
+        return 201, {"id": rid}
+
+    def one_request(req):
+        r = req.db.execute("SELECT r.* FROM requests r JOIN companies c ON c.id=r.company_id WHERE r.id=? AND c.org_id=?", (int(req.params[0]), req.session["org_id"])).fetchone()
+        if not r or (req.session["role"] == "client" and r["company_id"] != req.session["scope_id"]):
+            raise Refused(404, "not_found", "No such request.")
+        return r
+
+    @app.route("POST", r"/api/requests/(\d+)/(close|reopen)")
+    def request_state(req):
+        r = one_request(req)
+        req.db.execute("UPDATE requests SET status=? WHERE id=?", ("closed" if req.params[1] == "close" else "open", r["id"]))
+        req.log("client_request_" + ("closed" if req.params[1] == "close" else "reopened"), {"client": r["company_id"], "request": r["id"]})
+        return {"ok": True}
+
+    # ---- the client's side: one company, plain words, nothing internal
+    def portal_company(req):
+        if req.session["role"] != "client":
+            raise Refused(403, "clients_only", "This page is for the practice's clients.")
+        row = req.db.execute("SELECT * FROM companies WHERE id=? AND org_id=?", (req.session["scope_id"], req.session["org_id"])).fetchone()
+        if not row:
+            raise Refused(404, "not_found", "Your accountant has removed this company.")
+        return row
+
+    @app.route("GET", "/api/portal", client=True)
+    def portal(req):
+        row = portal_company(req)
+        pack, _ = pack_for(req, row)
+        ready = pack["status"] == "signed_off"
+        uploads = [{"name": d["name"], "status": CLIENT_WORDS[d["status"]], "why": json.loads(d["issues"])[:1] if d["status"] == "rejected" else []}
+                   for d in req.db.execute("SELECT d.name, d.status, d.issues FROM documents d JOIN users u ON u.id=d.uploaded_by WHERE d.company_id=? AND u.role='client' ORDER BY d.id DESC LIMIT 200", (row["id"],))]
+        return {"practice": req.session["org_name"], "company": {"name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"]},
+                "requests": [{k: r[k] for k in ("id", "title", "detail", "due", "status", "asked_by", "answer", "answered_at", "documents")} for r in request_rows(req.db, row["id"])],
+                "uploads": uploads, "dates": pack["timeline"],
+                "approval": {"ready": ready, "given": pack["client_approval"],
+                             "figures": {k: pack["kpis"][k] for k in ("turnover", "profit_before_tax", "corporation_tax", "net_assets")} if ready else None}}
+
+    @app.route("POST", "/api/portal/documents", client=True)
+    def portal_upload(req):
+        row = portal_company(req)
+        name = urllib.parse.unquote(req.headers.get("X-Filename", ""))[:200]
+        if not name:
+            raise Refused(400, "no_file_name", "Send the file name in X-Filename.")
+        linked = None
+        if req.headers.get("X-Request"):
+            linked = req.db.execute("SELECT id FROM requests WHERE id=? AND company_id=?", (int(req.headers["X-Request"]) if req.headers["X-Request"].isdigit() else -1, row["id"])).fetchone()
+            if not linked:
+                raise Refused(404, "not_found", "No such request.")
+        before = req.db.execute("SELECT COALESCE(MAX(id), 0) FROM documents WHERE company_id=?", (row["id"],)).fetchone()[0]
+        out = ingest(req, row, name, req.body)
+        if linked:
+            for d in req.db.execute("SELECT id FROM documents WHERE company_id=? AND id>? AND status!='rejected'", (row["id"], before)).fetchall():
+                req.db.execute("INSERT INTO request_documents(request_id, document_id) VALUES(?,?)", (linked["id"], d["id"]))
+        return 201, {"results": [{"name": r["name"], "status": CLIENT_WORDS[r["status"]], "why": r["issues"][:1] if r["status"] == "rejected" else []} for r in out["results"][:50]]}
+
+    @app.route("POST", r"/api/portal/requests/(\d+)/answer", client=True)
+    def portal_answer(req):
+        portal_company(req)
+        r = one_request(req)
+        text = str(req.json().get("text") or "").strip()[:2000]
+        attached = req.db.execute("SELECT COUNT(*) FROM request_documents WHERE request_id=?", (r["id"],)).fetchone()[0]
+        if r["status"] == "closed":
+            raise Refused(409, "closed", "Your accountant has closed this request.")
+        if not text and not attached:
+            raise Refused(400, "empty_answer", "Write an answer or attach a document first.")
+        req.db.execute("UPDATE requests SET status='answered', answer=?, answered_by=?, answered_at=? WHERE id=?", (text, req.session["name"], time.time(), r["id"]))
+        req.log("client_request_answered", {"client": r["company_id"], "request": r["id"]})
+        return {"ok": True}
+
+    @app.route("POST", "/api/portal/approve", client=True)
+    def portal_approve(req):
+        row = portal_company(req)
+        pack, _ = pack_for(req, row)
+        b = req.json()
+        if pack["status"] != "signed_off":
+            raise Refused(409, "not_ready", "Your accountant has not finished the accounts yet.")
+        if b.get("agree") is not True or " ".join(str(b.get("name") or "").split()).lower() != req.session["name"].lower():
+            raise Refused(400, "not_confirmed", "Tick the box and type your full name exactly as on your account.")
+        req.db.execute("INSERT OR REPLACE INTO client_approvals(company_id, by_name, at, fingerprint) VALUES(?,?,?,?)", (row["id"], req.session["name"], time.time(), pack_print(pack)))
+        req.log("client_approved_accounts", {"client": row["id"]})
+        return {"ok": True}
+
     @app.route("GET", "/api/export", owner=True)
     def export(req):
         org = req.session["org_id"]
@@ -334,8 +509,12 @@ if __name__ == "__main__":
     parser.add_argument("--db", default=str(HERE / "data" / "app.db"))
     parser.add_argument("--secure-cookies", action="store_true")
     parser.add_argument("--requests-per-minute", type=int)
+    parser.add_argument("--email", choices=["off", "outbox", "smtp"], help="override the email setting in product.json")
+    parser.add_argument("--cert", help="certificate file: the server then speaks HTTPS itself")
+    parser.add_argument("--key", help="private key file for --cert")
     args = parser.parse_args()
     pathlib.Path(args.db).parent.mkdir(parents=True, exist_ok=True)
-    cfg = {**CFG, **({"requests_per_minute": args.requests_per_minute} if args.requests_per_minute else {})}
-    print(f"step=serve app=accountant url=http://{args.host}:{args.port} db={args.db}", flush=True)
-    make_app(args.db, args.secure_cookies, cfg).serve(args.host, args.port)
+    cfg = {**CFG, **({"requests_per_minute": args.requests_per_minute} if args.requests_per_minute else {}),
+           **({"email": {**CFG["email"], "backend": args.email}} if args.email else {})}
+    print(f"step=serve app=accountant url={'https' if args.cert else 'http'}://{args.host}:{args.port} db={args.db} email={cfg['email']['backend']}", flush=True)
+    make_app(args.db, args.secure_cookies or bool(args.cert), cfg).serve(args.host, args.port, args.cert, args.key)

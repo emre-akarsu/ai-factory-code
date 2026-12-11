@@ -26,6 +26,11 @@ Stages T0 and T1 must be testable on rungs 1 to 3. Nothing before T2 may depend 
 | d9 | 17 example invoices in UBL from the EN 16931 validation artefacts (github.com/ConnectingEurope/eInvoicing-EN16931, commit b17b269), copied to data/found/en16931 | 1 | EUPL 1.2, licence file alongside. It is a copyleft licence: check before shipping these files inside a product | None seen: example companies | The invoice reader: does each document add up by its own totals |
 | d10 | 28 example invoices in UBL from the ZUGFeRD corpus (github.com/ZUGFeRD/corpus, commit 02d4b56), copied to data/found/zugferd-ubl | 1 | Apache 2.0, licence file alongside | None seen: example companies | The invoice reader, as d9 |
 | d11 | One invented company's year: 340 files from scripts/make_company.py (144 sales invoices, 176 bills, 12 bank statements with 366 lines, payroll, opening balances, 7 problem files), shaped on the UBL format of d9 and d10 and on UK bank CSV layouts | 3 | Own | None: every name is invented | The documents-to-pack engine, the app's sample data, the end-to-end tests |
+| d12 | The same year for a second invented company registered for VAT, from `scripts/make_company.py --vat` | 3 | Own | None: every name is invented | VAT in the engine: charged, reclaimed, blocked, paid, owed |
+| d13 | Invoices as PDFs in three layouts, the same pages as pictures and as a worn photo, made in `scripts/test_scans.py` | 3 | Own | None | The PDF and photo reader. Same author as the patterns, so it shows the pipeline works, not coverage |
+| d14 | Three real PDFs carried inside the d9 and d10 example invoices | 1 | As d9 and d10 | None seen | Whether the reader fails safely on invoices it was not written for: it found 1 of 8 fields in each and offered none as ours |
+| d15 | 11 real PDF invoices with the fields their own tests expect, from invoice2data (github.com/invoice-x/invoice2data, commit 389c683, `tests/compare`) | 1 | MIT. Read where fetched; not copied here, because they are real suppliers' invoices | Possibly: real invoices | An honest score for the PDF reader: invoice number 1 of 11, date 2 of 11, total 3 of 10, currency 9 of 11; one wrong value offered for each of number, date and total |
+| d16 | 78 real PDF invoices that carry their own data as an attached XML file, from the ZUGFeRD corpus (commit 02d4b56, `ZUGFeRDv2/correct`) | 1 | Apache 2.0. Read where fetched; not copied here (43 MB) | None seen: example companies | The same score on mostly German and French invoices: number 2 of 78, date 0 of 78, total 2 of 78, currency 76 of 78 |
 
 ## Looked at on 11 December 2026 and not used
 
@@ -46,6 +51,10 @@ Free accounting data in public repositories is almost all invoices in e-invoicin
 - All 45 are in euros or Nordic currencies, so the product holds every one back as foreign currency. That path is tested on real files.
 - 44 add up by their own totals. The one that does not is named by its publisher as not validating.
 
+## What the real PDFs showed
+
+`scripts/run_found_pdfs.py` reads both sets and compares with the published answers. The pattern reader is close to useless on real invoices it was not written for: it finds the currency and little else, and now and then offers a wrong number. That is why every PDF waits for a person, and why a model is the next step for this part. The ZUGFeRD files carry exact data inside the PDF; reading that attachment directly would be exact for such invoices and is not built.
+
 ## What the research changed
 
 - **Public data gives the answer, not the books.** Filed micro company accounts are the end of the work. They do not contain the ledger, bank feed or invoices the work starts from. Realistic inputs before the pilot therefore come from d4.
@@ -55,7 +64,8 @@ Free accounting data in public repositories is almost all invoices in e-invoicin
 
 ## Open points before T2
 
-- [ ] Real invoices arrive as PDFs and photos far more often than as UBL. Nothing here reads them. This is the first place a model is needed
+- [ ] PDFs and photos are now read by patterns and OCR and held for a person to confirm. On three real foreign PDFs the patterns found 1 of 8 fields. A model is the next step, and none has been run
+- [ ] No real UK PDF invoice has been tried. Ask the first partner practice for twenty
 - [ ] Decide whether EUPL-licensed example files may stay in the repo once it has a licence of its own
 
 - [ ] Written answer from Xero: may API data be sent to a model at inference, and does a self-hosted model change the answer?

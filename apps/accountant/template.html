@@ -46,7 +46,7 @@ main{flex:1;overflow-y:auto;padding:16px 16px 24px;-webkit-overflow-scrolling:to
 .btn.wide{width:100%}
 .field{display:flex;flex-direction:column;gap:4px}
 .field label{font-size:14px;font-weight:500}
-.field input,.field textarea{min-width:0;max-width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:10px;background:var(--surface);width:100%}
+.field input,.field textarea,.field select{min-width:0;max-width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:10px;background:var(--surface);width:100%}
 .field textarea{min-height:88px;resize:vertical}
 .check{display:flex;gap:10px;align-items:center;min-height:48px}
 .check input{width:24px;height:24px;min-height:44px;min-width:44px;margin:0 -10px;accent-color:var(--accent)}
@@ -112,11 +112,28 @@ table.figs thead th{color:var(--muted);border-top:0}
 .step .detail{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:12px}
 .kv{margin:0;display:flex;flex-direction:column;font-size:14px}
 .kv div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.kv.stack div{flex-direction:column;gap:0}.kv.stack dd{text-align:left;max-width:none}
 .kv div:first-child{border-top:0}
-.kv dt{color:var(--muted);flex:1;min-width:0}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:62%}.kv dd.num{white-space:nowrap;max-width:none}
+.kv dt{color:var(--muted);flex:1;min-width:0}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:68%}.kv dd.num{white-space:nowrap;max-width:none}
 .upload{border:2px dashed var(--muted);border-radius:12px;padding:20px 16px;display:flex;flex-direction:column;gap:12px;align-items:stretch;text-align:center}
 .code{font-family:var(--font-num);font-size:18px;background:var(--accent-soft);color:var(--ink);padding:10px 12px;border-radius:8px;overflow-wrap:anywhere;user-select:all}
 ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:6px}
+@media (min-width:900px){
+  body{display:grid;grid-template-columns:232px minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr)}
+  .top,.notice,.flash{grid-column:1/-1}
+  .top{padding:16px 32px}
+  .tabs{grid-column:1;grid-row:4;flex-direction:column;justify-content:flex-start;gap:4px;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
+  .tabs a{flex:none;flex-direction:row;justify-content:space-between;min-height:48px;padding:0 12px;border-top:0;border-left:3px solid transparent;border-radius:8px;font-size:16px}
+  .tabs a[aria-current="page"]{border-left-color:var(--accent);background:var(--accent-soft)}
+  main{grid-column:2;grid-row:4;padding:24px 32px 40px}
+  body:has(#tabs[hidden]) main{grid-column:1/-1}
+  main>.view{max-width:1120px}
+  main>#view-signin,main>#view-signup,main>#view-reset,main>#view-verify{max-width:460px}
+  main>#view-report,main>#view-portal,main>#view-account,main>#view-clients,#chk-list,#client-list,#po-requests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  main>#view-report>#steps,main>#view-report>#kpis,main>#view-clients>#client-list,main>#view-portal>#po-requests,main>#view-portal>#po-approve,.span{grid-column:1/-1}
+  #kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;align-items:start}
+}
 </style>
 </head>
 <body>
@@ -134,9 +151,41 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <h2 id="h-signin">Sign in</h2>
     <div class="field"><label for="si-email">Email address</label><input id="si-email" type="email" autocomplete="username" inputmode="email" required></div>
     <div class="field"><label for="si-password">Password</label><input id="si-password" type="password" autocomplete="current-password" required></div>
+    <div class="field" id="si-code-field" hidden><label for="si-code">Code from your authenticator app, or a recovery code</label><input id="si-code" autocomplete="one-time-code" autocapitalize="characters"></div>
     <p class="err" id="si-err" role="alert" hidden></p>
     <button class="btn primary wide" type="submit">Sign in</button>
+    <a class="btn wide" href="#reset">Forgot your password?</a>
     <a class="btn wide" href="#signup">Create a practice account</a>
+  </form>
+</section>
+
+<section class="view" id="view-reset" aria-labelledby="h-reset" hidden>
+  <form class="card" id="f-reset-ask" novalidate>
+    <h2 id="h-reset">Reset your password</h2>
+    <div class="field"><label for="r-email">Email address</label><input id="r-email" type="email" autocomplete="username" inputmode="email" required></div>
+    <p class="err" id="r-err" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Email me a code</button>
+    <button class="btn wide" id="b-have-code" type="button">I already have a code</button>
+    <a class="btn wide" href="#signin">Back to sign in</a>
+  </form>
+  <form class="card" id="f-reset-set" novalidate hidden>
+    <p class="small">If that address has an account, a code is on its way. It works once, for 30 minutes.</p>
+    <div class="field"><label for="r-code">Code from the email</label><input id="r-code" autocomplete="one-time-code" autocapitalize="characters"></div>
+    <div class="field"><label for="r-password">New password</label><input id="r-password" type="password" autocomplete="new-password"></div>
+    <p class="err" id="r2-err" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Set new password</button>
+  </form>
+</section>
+
+<section class="view" id="view-verify" aria-labelledby="h-verify" hidden>
+  <form class="card" id="f-verify" novalidate>
+    <h2 id="h-verify">Confirm your email address</h2>
+    <p class="small" id="v-note"></p>
+    <div class="field"><label for="v-code">Code from the email</label><input id="v-code" autocomplete="one-time-code" autocapitalize="characters"></div>
+    <p class="err" id="v-err" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Confirm</button>
+    <button class="btn wide" id="b-resend" type="button">Send a new code</button>
+    <button class="btn wide" id="b-verify-out" type="button">Sign out</button>
   </form>
 </section>
 
@@ -162,6 +211,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <h3>Try it with sample data</h3>
     <p class="small muted">Adds an invented company, Harbour Lane Studio Ltd, with a year of invoices, bills, bank statements and payroll, and some problems planted in them.</p>
     <button class="btn wide" id="b-sample" type="button">Load sample data</button>
+    <button class="btn wide" id="b-sample-vat" type="button">Load sample data for a VAT-registered company</button>
   </div>
   <form class="card" id="f-client" novalidate>
     <h3>Add a client</h3>
@@ -186,8 +236,8 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   <div class="card">
     <h3>Upload documents</h3>
     <div class="upload">
-      <p class="small muted">Invoices and bills as UBL (.xml). Bank statements, a payroll summary and opening balances as .csv. Or one .zip of everything.</p>
-      <input class="sr" id="file" type="file" multiple accept=".xml,.csv,.zip">
+      <p class="small muted">Invoices and bills as UBL (.xml), or as a PDF or photo to check by eye. Bank statements, a payroll summary and opening balances as .csv. Or one .zip of everything.</p>
+      <input class="sr" id="file" type="file" multiple accept=".xml,.csv,.zip,.pdf,.png,.jpg,.jpeg">
       <label class="btn primary" for="file" id="file-label">Choose files</label>
       <p class="small" id="up-progress" role="status" aria-live="polite"></p>
     </div>
@@ -223,6 +273,19 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <button type="button" data-checks="ask" aria-pressed="false">To ask</button>
     </div>
   </div>
+  <div class="card" id="client-card">
+    <div class="row between"><h3>Ask the client</h3><span class="pill plain" id="cl-count"></span></div>
+    <form id="f-request" novalidate class="view" style="gap:12px">
+      <div class="field"><label for="rq-title">What do you need?</label><input id="rq-title" maxlength="120"></div>
+      <div class="field"><label for="rq-detail">Details, in plain words</label><textarea id="rq-detail" maxlength="1000"></textarea></div>
+      <div class="field"><label for="rq-due">Wanted by</label><input id="rq-due" type="date"></div>
+      <p class="err" id="rq-err" role="alert" hidden></p>
+      <button class="btn primary wide" type="submit">Send to the client</button>
+    </form>
+    <ul class="list" id="rq-list"></ul>
+    <button class="btn wide" id="b-client-invite" type="button">Create a sign-in code for the client</button>
+    <div id="client-invite-out" hidden><p class="small muted">Give this code to the client. They choose "I have an invite code" when creating their account. It works once, for seven days.</p><p class="code" id="client-invite-code"></p></div>
+  </div>
   <div id="chk-list" class="view"></div>
 </section>
 
@@ -241,6 +304,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
         <div><dt>Queries open</dt><dd class="num" id="n-queried">0</dd></div>
         <div><dt>Blocking checks</dt><dd class="num" id="n-blockers">0</dd></div>
         <div><dt>Status</dt><dd id="pack-status"></dd></div>
+        <div><dt>Client approval</dt><dd id="n-client"></dd></div>
       </dl>
     </div>
   </div>
@@ -264,6 +328,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <h3 id="h-vat">Sales over 12 months against the VAT threshold</h3>
     <svg class="chart" id="vat" viewBox="0 0 340 150" role="img" aria-label=""></svg>
     <p class="readout num" id="vat-readout"></p>
+    <dl class="kv" id="vat-account" hidden></dl>
   </div>
   <div class="card" aria-labelledby="h-line">
     <h3 id="h-line">Dates that matter</h3>
@@ -281,18 +346,70 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   </div>
 </section>
 
+<section class="view" id="view-portal" aria-labelledby="h-portal" hidden>
+  <h2 class="sr" id="h-portal">Home</h2>
+  <div class="card">
+    <h3 id="po-hello"></h3>
+    <p class="small muted" id="po-sub"></p>
+    <div class="tiles">
+      <div class="tile"><span class="k">Waiting for you</span><span class="v" id="po-open">0</span></div>
+      <div class="tile"><span class="k">Documents sent</span><span class="v" id="po-sent">0</span></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Send a document</h3>
+    <p class="small muted">Photograph a receipt or bill, or choose files: PDFs, pictures, or exports from your bank.</p>
+    <input class="sr" id="po-photo" type="file" accept="image/*" capture="environment">
+    <label class="btn primary" for="po-photo">Take a photo</label>
+    <input class="sr" id="po-file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.xml,.csv,.zip">
+    <label class="btn" for="po-file">Choose files</label>
+    <p class="small" id="po-progress" role="status" aria-live="polite"></p>
+  </div>
+  <div id="po-approve"></div>
+  <div id="po-requests" class="view"></div>
+  <div class="card"><h3>What you have sent</h3><ul class="list" id="po-uploads"></ul></div>
+  <div class="card"><h3>Dates that matter</h3><ol class="line" id="po-dates"></ol></div>
+</section>
+
 <section class="view" id="view-account" aria-labelledby="h-account" hidden>
   <h2 class="sr" id="h-account">Account</h2>
   <div class="card">
     <h3 id="acc-practice"></h3>
-    <dl class="kv" id="acc-facts"></dl>
+    <dl class="kv stack" id="acc-facts"></dl>
     <button class="btn wide" id="b-signout" type="button">Sign out</button>
   </div>
-  <div class="card">
+  <div class="card" id="team-card">
     <h3>Team</h3>
     <ul class="list" id="team"></ul>
     <button class="btn wide" id="b-invite" type="button">Create an invite code</button>
     <div id="invite-out" hidden><p class="small muted">Give this code to a colleague. It works once, for seven days.</p><p class="code" id="invite-code"></p></div>
+  </div>
+  <div class="card" id="security-card">
+    <div class="row between"><h3>Sign-in security</h3><span class="pill" id="ts-status"></span></div>
+    <div id="ts-off">
+      <button class="btn wide" id="b-ts-setup" type="button">Set up two-step sign-in</button>
+      <div id="ts-setup" hidden>
+        <p class="small muted" style="margin:12px 0 6px">Add this key to an authenticator app, then type the 6-digit code it shows.</p>
+        <p class="code" id="ts-secret"></p>
+        <a class="btn wide" id="ts-link" href="#account" style="margin:12px 0">Open in an authenticator app</a>
+        <div class="field"><label for="ts-code">6-digit code</label><input id="ts-code" inputmode="numeric" autocomplete="one-time-code"></div>
+        <button class="btn primary wide" id="b-ts-on" type="button" style="margin-top:12px">Turn on</button>
+      </div>
+    </div>
+    <div id="ts-codes" hidden><p class="small">Two-step sign-in is on. Keep these recovery codes somewhere safe. Each works once if you lose your phone. They are not shown again.</p><p class="code" id="ts-recovery"></p></div>
+    <div id="ts-on" hidden>
+      <div class="field"><label for="ts-off-password">Password, to turn two-step sign-in off</label><input id="ts-off-password" type="password" autocomplete="current-password"></div>
+      <div class="field" style="margin-top:12px"><label for="ts-off-code">6-digit code or a recovery code</label><input id="ts-off-code" autocomplete="one-time-code"></div>
+      <button class="btn danger wide" id="b-ts-off" type="button" style="margin-top:12px">Turn off</button>
+    </div>
+    <p class="err" id="ts-err" role="alert" hidden></p>
+    <form id="f-password" novalidate class="view" style="gap:12px">
+      <h3>Change password</h3>
+      <div class="field"><label for="pw-current">Current password</label><input id="pw-current" type="password" autocomplete="current-password"></div>
+      <div class="field"><label for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password"></div>
+      <p class="err" id="pw-err" role="alert" hidden></p>
+      <button class="btn wide" type="submit">Change password</button>
+    </form>
   </div>
   <div class="card" id="audit-card">
     <div class="row between"><h3>Activity record</h3><span class="pill" id="audit-ok"></span></div>
@@ -310,17 +427,18 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 </main>
 
 <nav class="tabs" id="tabs" aria-label="Sections" hidden>
-  <a href="#clients" data-view="clients"><span>Clients</span><span class="count" id="tab-clients"></span></a>
-  <a href="#upload" data-view="upload"><span>Upload</span><span class="count" id="tab-upload"></span></a>
-  <a href="#checks" data-view="checks"><span>Checks</span><span class="count" id="tab-checks"></span></a>
-  <a href="#report" data-view="report"><span>Report</span><span class="count" id="tab-report"></span></a>
+  <a href="#portal" data-view="portal" data-for="client"><span>Home</span><span class="count" id="tab-portal"></span></a>
+  <a href="#clients" data-view="clients" data-for="staff"><span>Clients</span><span class="count" id="tab-clients"></span></a>
+  <a href="#upload" data-view="upload" data-for="staff"><span>Upload</span><span class="count" id="tab-upload"></span></a>
+  <a href="#checks" data-view="checks" data-for="staff"><span>Checks</span><span class="count" id="tab-checks"></span></a>
+  <a href="#report" data-view="report" data-for="staff"><span>Report</span><span class="count" id="tab-report"></span></a>
   <a href="#account" data-view="account"><span>Account</span><span class="count"></span></a>
 </nav>
 
 <script nonce="__NONCE__">
 "use strict";
 const DEMO = /*DEMO*/null;
-const S = { me: null, companies: [], limit: 0, cid: null, pack: null, docs: [], docFilter: "attention", docShown: 40, checkFilter: "all", open: null, asking: null };
+const S = { portal: null, me: null, companies: [], limit: 0, cid: null, pack: null, docs: [], docFilter: "attention", docShown: 40, checkFilter: "all", open: null, asking: null };
 const $ = (id) => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
@@ -350,9 +468,9 @@ function flash(text, good, hold) { if (hold) sticky = Date.now() + 1500; const f
 function fail(id, err) { const p = $(id); p.textContent = err ? err.message || String(err) : ""; p.hidden = !err; }
 
 /* ---- talking to the server (or, in the demo, to the data built into the page) ---- */
-async function api(method, path, body, file) {
+async function api(method, path, body, file, extra) {
   if (DEMO) return demo(method, path, body);
-  const headers = {};
+  const headers = { ...(extra || {}) };
   if (S.me) headers["X-CSRF"] = S.me.csrf;
   let payload;
   if (file) { headers["Content-Type"] = "application/octet-stream"; headers["X-Filename"] = encodeURIComponent(file.name); payload = file; }
@@ -391,32 +509,41 @@ function demo(method, path, body) {
 }
 
 /* ---- routes ---- */
-const PUBLIC = ["signin", "signup"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "clients", "upload", "checks", "report", "account"];
+const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "clients", "upload", "checks", "report", "account", "portal"];
 async function route() {
   let r = location.hash.slice(1);
   if (!ALL.includes(r)) r = "clients";
   if (!S.me && !PUBLIC.includes(r)) r = "signin";
-  if (S.me && PUBLIC.includes(r)) r = "clients";
-  if (NEED_CLIENT.includes(r) && !current()) r = "clients";
+  if (S.me && (PUBLIC.includes(r) || r === "verify")) r = "clients";
+  const client = S.me && S.me.role === "client";
+  if (client && !["portal", "account"].includes(r)) r = "portal";
+  if (S.me && !client && r === "portal") r = "clients";
+  if (S.me && S.me.verified === false) r = "verify";
+  if (NEED_CLIENT.includes(r) && !current() && !(S.me && S.me.role === "client")) r = "clients";
   if (location.hash !== "#" + r) { history.replaceState(null, "", "#" + r); }
   for (const v of ALL) $("view-" + v).hidden = v !== r;
-  $("tabs").hidden = !S.me;
+  $("tabs").hidden = !S.me || r === "verify";
+  if (r === "verify") $("v-note").textContent = "We sent a code to " + S.me.email + ". It works once, for one hour.";
+  for (const a of document.querySelectorAll(".tabs a[data-for]")) a.hidden = !S.me || (a.dataset.for === "client") !== client;
   for (const a of document.querySelectorAll(".tabs a")) { if (a.dataset.view === r) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   if (Date.now() > sticky) flash("");
   header();
   $("main").scrollTop = 0;
   try {
     if (r === "clients") await loadClients();
+    if (r === "reset") { $("f-reset-set").hidden = true; $("f-reset-ask").hidden = false; }
     if (r === "upload") await loadDocs();
     if (r === "checks" || r === "report") await loadPack();
     if (r === "account") await loadAccount();
+    if (r === "portal") await loadPortal();
+    if (r === "checks") await loadRequests();
   } catch (e) { flash(e.message); }
 }
 const current = () => S.companies.find((c) => c.id === S.cid) || null;
 function header() {
   const c = current();
   $("title").textContent = S.me ? S.me.practice : "Year-end pack";
-  $("sub").textContent = !S.me ? "For small accountancy practices" : c ? c.name + " · year to " + day(c.period_to) : "No client chosen";
+  $("sub").textContent = !S.me ? "For small accountancy practices" : S.me.role === "client" ? (S.portal ? S.portal.company.name : "") : c ? c.name + " · year to " + day(c.period_to) : "No client chosen";
   const n = $("notice");
   n.hidden = !DEMO;
   if (DEMO) n.textContent = "Demo with sample data for an invented company. Sign-in and uploads work on the self-hosted server. Figures come from fixed rules, not an AI model. Nothing is filed.";
@@ -433,15 +560,21 @@ function choose(id) { S.cid = id; S.pack = null; S.docs = []; S.open = null; S.d
 /* ---- sign in and sign up ---- */
 async function boot() {
   try { const me = await api("GET", "/api/me"); S.me = me.signed_in === false ? null : me; } catch (e) { S.me = null; }
-  if (S.me) { try { await loadClients(true); } catch (e) { /* shown on the clients view */ } }
+  if (S.me && S.me.role !== "client") { try { await loadClients(true); } catch (e) { /* shown on the clients view */ } }
   const saved = store.get("accountant-client");
   if (S.companies.some((c) => c.id === saved)) S.cid = saved; else if (S.companies.length === 1) S.cid = S.companies[0].id;
   route();
 }
 $("f-signin").addEventListener("submit", async (ev) => {
   ev.preventDefault(); fail("si-err");
-  try { S.me = await api("POST", "/api/signin", { email: $("si-email").value, password: $("si-password").value }); $("si-password").value = ""; await afterSignIn(); }
-  catch (e) { fail("si-err", e); }
+  const step2 = !$("si-code-field").hidden;
+  try {
+    S.me = await api("POST", "/api/signin", { email: $("si-email").value, password: $("si-password").value, code: step2 ? $("si-code").value : undefined });
+    $("si-password").value = ""; $("si-code").value = ""; $("si-code-field").hidden = true; await afterSignIn();
+  } catch (e) {
+    if (e.code === "second_step") { $("si-code-field").hidden = false; $("si-code").focus(); if (!step2) return; }
+    fail("si-err", e);
+  }
 });
 $("su-has-invite").addEventListener("change", (ev) => { $("su-invite-field").hidden = !ev.target.checked; $("su-practice-field").hidden = ev.target.checked; });
 $("f-signup").addEventListener("submit", async (ev) => {
@@ -453,8 +586,28 @@ $("f-signup").addEventListener("submit", async (ev) => {
     $("su-password").value = ""; await afterSignIn();
   } catch (e) { fail("su-err", e); }
 });
-async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
+async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; if (S.me.verified === false) { location.hash = "#verify"; route(); return; } if (S.me.role === "client") { location.hash = "#portal"; route(); return; } await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
 $("b-signout").addEventListener("click", async () => { try { await api("POST", "/api/signout"); } catch (e) { /* signed out either way */ } if (!DEMO) { S.me = null; S.companies = []; S.cid = null; S.pack = null; location.hash = "#signin"; route(); } else flash("This is a read-only demo."); });
+
+$("f-verify").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("v-err");
+  try { S.me = await api("POST", "/api/verify", { code: $("v-code").value }); $("v-code").value = ""; await afterSignIn(); } catch (e) { fail("v-err", e); }
+});
+$("b-resend").addEventListener("click", async () => { fail("v-err"); try { await api("POST", "/api/verify/resend"); flash("A new code has been sent.", true); } catch (e) { fail("v-err", e); } });
+$("b-verify-out").addEventListener("click", () => $("b-signout").click());
+$("f-reset-ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("r-err");
+  try { await api("POST", "/api/reset/request", { email: $("r-email").value }); $("f-reset-ask").hidden = true; $("f-reset-set").hidden = false; $("r-code").focus(); } catch (e) { fail("r-err", e); }
+});
+$("b-have-code").addEventListener("click", () => { fail("r-err"); if (!$("r-email").value) { fail("r-err", new Error("Type your email address first.")); return; } $("f-reset-ask").hidden = true; $("f-reset-set").hidden = false; $("r-code").focus(); });
+$("f-reset-set").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("r2-err");
+  try {
+    await api("POST", "/api/reset/confirm", { email: $("r-email").value, code: $("r-code").value, password: $("r-password").value });
+    $("si-email").value = $("r-email").value; $("r-code").value = ""; $("r-password").value = "";
+    location.hash = "#signin"; flash("Password changed. Sign in with the new one.", true, true);
+  } catch (e) { fail("r2-err", e); }
+});
 
 /* ---- clients ---- */
 async function loadClients(quiet) {
@@ -481,9 +634,9 @@ function twoTap(label, sure, action) {
   } }, label);
   return b;
 }
-$("b-sample").addEventListener("click", async (ev) => {
+for (const [id, vat] of [["b-sample", false], ["b-sample-vat", true]]) $(id).addEventListener("click", async (ev) => {
   ev.target.disabled = true; flash("");
-  try { const out = await api("POST", "/api/sample"); await loadClients(true); choose(out.id); location.hash = "#upload"; }
+  try { const out = await api("POST", "/api/sample", { vat }); await loadClients(true); choose(out.id); location.hash = "#upload"; }
   catch (e) { flash(e.message); }
   ev.target.disabled = false;
 });
@@ -520,11 +673,32 @@ function listDocs() {
     h("div", { class: "row between" }, h("span", { class: "name" }, d.name), h("span", { class: "pill " + STATUS[d.status][0] }, STATUS[d.status][1])),
     h("span", { class: "small muted" }, d.kind + (d.about ? " · " + d.about : "") + (d.amount !== null && d.amount !== undefined ? " · " + gbp.format(d.amount) : "")),
     d.issues.map((i) => h("span", { class: "small" }, i)),
+    d.scan && S.scanOpen === d.id ? scanForm(d) : null,
     DEMO ? null : h("div", { class: "row" },
+      d.scan ? h("button", { class: "btn primary", type: "button", onclick: () => { S.scanOpen = S.scanOpen === d.id ? null : d.id; listDocs(); } }, S.scanOpen === d.id ? "Close" : "Check and confirm") : null,
       d.status !== "rejected" ? h("a", { class: "btn", href: "/api/documents/" + d.id + "/file", download: d.name }, "Download") : null,
       twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/documents/" + d.id); S.pack = null; await loadDocs(); }))))
     : h("li", null, h("span", { class: "small muted" }, S.docs.length ? "Nothing needs attention." : "Nothing uploaded yet.")));
   $("doc-more").hidden = rows.length <= S.docShown;
+}
+function scanForm(d) {
+  const f = d.scan, id = (k) => "sc-" + d.id + "-" + k, byModel = f.by_model || [];
+  const field = (k, label, extra) => h("div", { class: "field" }, h("label", { for: id(k) }, label + (byModel.includes(k) ? " (suggested by a model)" : "")), h("input", { id: id(k), value: f[k] || "", ...extra }));
+  const kind = h("select", { id: id("kind") }, h("option", { value: "" }, "Choose"), h("option", { value: "bill", selected: f.kind === "bill" }, "A bill to pay"), h("option", { value: "sales_invoice", selected: f.kind === "sales_invoice" }, "A sales invoice"));
+  const err = h("p", { class: "err", role: "alert", hidden: true });
+  const send = async () => {
+    const body = { kind: kind.value };
+    for (const k of ["party", "id", "issue_date", "net", "tax", "gross", "description"]) body[k] = $(id(k)).value;
+    try { await api("POST", "/api/documents/" + d.id + "/confirm", body); S.pack = null; S.scanOpen = null; await loadDocs(); flash("Confirmed and added to the books.", true); }
+    catch (e) { err.textContent = e.message; err.hidden = false; }
+  };
+  return h("div", { class: "view", style: "gap:12px;margin:6px 0" },
+    h("p", { class: "small muted" }, "Compare each field with the document, correct what is wrong, then confirm."),
+    h("div", { class: "field" }, h("label", { for: id("kind") }, "What is it?"), kind),
+    field("party", "The other company"), field("id", "Invoice number"), field("issue_date", "Invoice date", { type: "date" }),
+    h("div", { class: "two" }, field("net", "Net", { inputmode: "decimal" }), field("tax", "VAT", { inputmode: "decimal" })),
+    field("gross", "Total", { inputmode: "decimal" }), field("description", "What it is for"), err,
+    h("button", { class: "btn primary wide", type: "button", onclick: send }, "Confirm and add to the books"));
 }
 for (const b of document.querySelectorAll("[data-docs]")) b.addEventListener("click", () => { S.docFilter = b.dataset.docs; S.docShown = 40; listDocs(); });
 $("doc-more").addEventListener("click", () => { S.docShown += 80; listDocs(); });
@@ -580,7 +754,8 @@ function drawChecks() {
     h("dl", { class: "kv" },
       q.amount !== null ? h("div", null, h("dt", null, "Amount"), h("dd", { class: "num" }, gbp.format(q.amount))) : null,
       h("div", null, h("dt", null, "Part of the pack"), h("dd", null, titles[q.step] || q.step)),
-      q.docs.length ? h("div", null, h("dt", null, "Where"), h("dd", null, q.docs.join(", "))) : null)))
+      q.docs.length ? h("div", null, h("dt", null, "Where"), h("dd", null, q.docs.join(", "))) : null),
+    DEMO || q.level === "blocker" ? null : h("button", { class: "btn", type: "button", onclick: () => { $("rq-title").value = q.title; $("rq-detail").value = q.detail.replace(/ It has been charged.*| Nothing uploaded explains it.*| It sits in uncategorised.*| Only one is in the figures\./, "").trim() + " Can you tell us what this was, and send the paperwork if you have it?"; $("client-card").scrollIntoView(); $("rq-title").focus(); } }, "Ask the client about this")))
     : h("div", { class: "card" }, h("p", { class: "small muted" }, p.queries.length ? "None of this kind." : "No checks were raised.")));
 }
 for (const b of document.querySelectorAll("[data-checks]")) b.addEventListener("click", () => { S.checkFilter = b.dataset.checks; drawChecks(); });
@@ -593,6 +768,8 @@ function drawReport() {
   $("ring-t").textContent = p.approved + " of " + total + " steps approved";
   $("n-approved").textContent = p.approved; $("n-queried").textContent = p.queried; $("n-blockers").textContent = p.blockers;
   fill($("pack-status"), h("span", { class: "pill " + PACK_STATUS[p.status][0] }, PACK_STATUS[p.status][1]));
+  const ca = p.client_approval;
+  $("n-client").textContent = !ca ? "Not given" : ca.stale ? "Given, then figures changed" : "By " + ca.by + ", " + new Date(ca.at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const k = p.kpis;
   fill($("kpis"), [["Turnover", k.turnover], ["Profit before tax", k.profit_before_tax], ["Corporation Tax", k.corporation_tax], ["Net assets", k.net_assets]]
     .map(([label, v]) => h("div", { class: "tile" }, h("span", { class: "k" }, label), h("span", { class: "v" }, gbp0.format(v)))));
@@ -648,6 +825,14 @@ function drawSheet(b) {
   const ok = $("sheet-ok"); ok.className = "pill " + (b.balances ? "ok" : "bad"); ok.textContent = b.balances ? "Balances" : "Does not balance";
 }
 function drawVat(v) {
+  $("h-vat").textContent = v.registered ? "VAT account" : "Sales over 12 months against the VAT threshold";
+  $("vat").style.display = v.registered ? "none" : ""; $("vat-readout").hidden = !!v.registered; $("vat-account").hidden = !v.registered;
+  if (v.registered) {
+    const a = v.account;
+    fill($("vat-account"), [["VAT charged on sales", a.charged], ["VAT reclaimed on bills", a.reclaimed], ["VAT that cannot be reclaimed", a.blocked], ["Paid to HMRC in the year", a.paid], [a.owed >= 0 ? "Owed to HMRC at the year end" : "Owed by HMRC at the year end", Math.abs(a.owed)]]
+      .map(([k, val]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, gbp.format(val)))));
+    return;
+  }
   const svg = $("vat"), left = 34, top = 14, base = 122, n = v.rolling.length, ceil = Math.max(v.threshold * 1.12, v.latest * 1.05);
   const x = (i) => left + 8 + i * ((340 - left - 16) / Math.max(1, n - 1)), y = (val) => base - (val / ceil) * (base - top);
   const say = (r) => { $("vat-readout").textContent = "12 months to " + day(r.month_end) + ": " + gbp0.format(r.total) + " of " + gbp0.format(v.threshold); };
@@ -663,9 +848,10 @@ function drawVat(v) {
   svg.setAttribute("aria-label", "Line chart. Sales for the 12 months to " + day(last.month_end) + " are " + gbp0.format(last.total) + ". The VAT registration threshold is " + gbp0.format(v.threshold) + ".");
   say(last);
 }
-function drawLine(rows) {
+function drawLine(rows) { drawLineInto($("line"), rows); }
+function drawLineInto(node, rows) {
   const today = new Date().toISOString().slice(0, 10);
-  fill($("line"), rows.map((t) => h("li", { class: t.date < today ? "past" : "" }, h("span"), h("span", null, t.label), h("span", { class: "num" }, day(t.date)))));
+  fill(node, rows.map((t) => h("li", { class: t.date < today ? "past" : "" }, h("span", null, t.label), h("span", { class: "num" }, day(t.date)))));
 }
 function pillFor(st) {
   const d = st.decision;
@@ -700,15 +886,82 @@ function drawSteps() {
   }));
 }
 
+/* ---- the practice asking its client ---- */
+const RQ = { open: ["warn", "Waiting for the client"], answered: ["ok", "Answered"], closed: ["plain", "Closed"] };
+async function loadRequests() {
+  $("client-card").hidden = !!DEMO; if (DEMO) return;
+  const out = await api("GET", "/api/companies/" + S.cid + "/requests");
+  $("cl-count").textContent = out.client_users ? out.client_users + (out.client_users === 1 ? " client sign-in" : " client sign-ins") : "Client not signed up yet";
+  fill($("rq-list"), out.requests.map((r) => h("li", null,
+    h("div", { class: "row between" }, h("span", { class: "name" }, r.title), h("span", { class: "pill " + RQ[r.status][0] }, RQ[r.status][1])),
+    r.detail ? h("span", { class: "small muted" }, r.detail) : null,
+    r.answer ? h("span", { class: "small" }, r.answered_by + ": " + r.answer) : null,
+    r.documents.length ? h("span", { class: "small" }, "Sent with it: " + r.documents.join(", ")) : null,
+    h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: async () => { try { await api("POST", "/api/requests/" + r.id + (r.status === "closed" ? "/reopen" : "/close")); await loadRequests(); } catch (e) { flash(e.message); } } }, r.status === "closed" ? "Reopen" : "Close")))));
+}
+$("f-request").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("rq-err");
+  try { await api("POST", "/api/companies/" + S.cid + "/requests", { title: $("rq-title").value, detail: $("rq-detail").value, due: $("rq-due").value }); ev.target.reset(); await loadRequests(); flash("Sent to the client.", true); }
+  catch (e) { fail("rq-err", e); }
+});
+$("b-client-invite").addEventListener("click", async () => { try { const out = await api("POST", "/api/companies/" + S.cid + "/client-invites"); $("client-invite-code").textContent = out.code; $("client-invite-out").hidden = false; } catch (e) { flash(e.message); } });
+
+/* ---- the client's home ---- */
+async function loadPortal() { S.portal = await api("GET", "/api/portal"); drawPortal(); header(); }
+function drawPortal() {
+  const p = S.portal, open = p.requests.filter((r) => r.status === "open");
+  $("po-hello").textContent = "Hello, " + S.me.name.split(" ")[0];
+  $("po-sub").textContent = p.practice + " is preparing the accounts for " + p.company.name + ", year to " + day(p.company.period_to) + ".";
+  $("po-open").textContent = open.length; $("po-sent").textContent = p.uploads.length; $("tab-portal").textContent = open.length || "";
+  fill($("po-requests"), p.requests.length ? p.requests.map((r) => {
+    const err = h("p", { class: "err", role: "alert", hidden: true }), note = h("textarea", { id: "an-" + r.id, maxlength: 2000 });
+    const attach = h("input", { class: "sr", id: "af-" + r.id, type: "file", accept: ".pdf,.png,.jpg,.jpeg,.xml,.csv", onchange: async (ev) => { const f = ev.target.files[0]; if (!f) return; try { await sendFiles([f], { "X-Request": String(r.id) }); } catch (e) { err.textContent = e.message; err.hidden = false; } } });
+    return h("div", { class: "card", id: "req-" + r.id },
+      h("div", { class: "row between" }, h("h3", null, r.title), h("span", { class: "pill " + (r.status === "open" ? "warn" : r.status === "answered" ? "ok" : "plain") }, r.status === "open" ? "To do" : r.status === "answered" ? "Sent" : "Done")),
+      r.detail ? h("p", { class: "small" }, r.detail) : null,
+      h("p", { class: "small muted" }, "Asked by " + r.asked_by + (r.due ? ". Wanted by " + day(r.due) : "") + "."),
+      r.documents.length ? h("p", { class: "small" }, "Attached: " + r.documents.join(", ")) : null,
+      r.status === "open" ? [h("div", { class: "field" }, h("label", { for: "an-" + r.id }, "Your answer"), note), attach, h("label", { class: "btn", for: "af-" + r.id }, "Attach a document"), err,
+        h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/requests/" + r.id + "/answer", { text: note.value }); await loadPortal(); flash("Sent to your accountant.", true); } catch (e) { err.textContent = e.message; err.hidden = false; } } }, "Send answer")]
+        : r.answer ? h("p", { class: "small" }, "You said: " + r.answer) : null);
+  }) : h("div", { class: "card" }, h("h3", null, "Nothing is waiting for you"), h("p", { class: "small muted" }, "Your accountant will ask here if they need anything.")));
+  const a = p.approval, done = a.given && !a.stale;
+  fill($("po-approve"), !a.ready ? null : h("div", { class: "card" },
+    h("div", { class: "row between" }, h("h3", null, "Approve your accounts"), h("span", { class: "pill " + (done ? "ok" : "warn") }, done ? "Approved" : "Waiting for you")),
+    h("dl", { class: "kv" }, [["Turnover", a.figures.turnover], ["Profit before tax", a.figures.profit_before_tax], ["Corporation Tax", a.figures.corporation_tax], ["Net assets", a.figures.net_assets]].map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, gbp.format(v))))),
+    done ? h("p", { class: "small" }, "Approved by " + a.given.by + " on " + new Date(a.given.at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) + ".")
+      : [a.given ? h("p", { class: "small" }, "The figures changed after you approved them. Please look again.") : null,
+        h("p", { class: "small muted" }, "Ask your accountant for the full pack if you have not seen it. Approving records your name and the time. It does not file anything."),
+        h("div", { class: "check" }, h("input", { id: "ap-agree", type: "checkbox" }), h("label", { for: "ap-agree" }, "I have read these figures and approve the accounts")),
+        h("div", { class: "field" }, h("label", { for: "ap-name" }, "Type your full name"), h("input", { id: "ap-name", autocomplete: "name" })),
+        h("p", { class: "err", id: "ap-err", role: "alert", hidden: true }),
+        h("button", { class: "btn primary wide", type: "button", onclick: async () => { fail("ap-err"); try { await api("POST", "/api/portal/approve", { name: $("ap-name").value, agree: $("ap-agree").checked }); await loadPortal(); flash("Thank you. Your approval has been recorded.", true); } catch (e) { fail("ap-err", e); } } }, "Approve")]));
+  fill($("po-uploads"), p.uploads.length ? p.uploads.map((u) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, u.name), h("span", { class: "pill " + (u.status === "Received" ? "ok" : u.status === "Could not be used" ? "bad" : "warn") }, u.status)), u.why.map((w) => h("span", { class: "small" }, w))))
+    : h("li", null, h("span", { class: "small muted" }, "Nothing yet.")));
+  drawLineInto($("po-dates"), p.dates);
+}
+async function sendFiles(files, extra) {
+  let n = 0, problems = 0;
+  for (const f of files) { $("po-progress").textContent = "Sending " + (++n) + " of " + files.length; const out = await api("POST", "/api/portal/documents", null, f, extra); problems += out.results.filter((r) => r.status === "Could not be used").length; }
+  await loadPortal();
+  $("po-progress").textContent = problems ? problems + " could not be used. See the list below for why." : "Sent. Thank you.";
+}
+for (const id of ["po-photo", "po-file"]) $(id).addEventListener("change", async (ev) => { const files = [...ev.target.files]; ev.target.value = ""; if (!files.length) return; try { await sendFiles(files); } catch (e) { $("po-progress").textContent = e.message; } });
+
 /* ---- account ---- */
 async function loadAccount() {
   const me = S.me, owner = me.role === "owner";
   $("acc-practice").textContent = me.practice;
-  fill($("acc-facts"), [["Signed in as", me.name], ["Email", me.email], ["Role", owner ? "Owner" : "Staff"], ["Plan", me.plan === "trial" ? "Trial" : me.plan], ["Clients allowed", (me.limits || {}).clients || S.limit]]
+  fill($("acc-facts"), (me.role === "client" ? [["Signed in as", me.name], ["Email", me.email], ["Role", "Client of " + me.practice]] : [["Signed in as", me.name], ["Email", me.email], ["Role", owner ? "Owner" : "Staff"], ["Plan", me.plan === "trial" ? "Trial" : me.plan], ["Clients allowed", (me.limits || {}).clients || S.limit]])
     .map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v))));
-  const team = (await api("GET", "/api/members")).members;
+  $("team-card").hidden = me.role === "client";
+  const team = me.role === "client" ? [] : (await api("GET", "/api/members")).members;
   fill($("team"), team.map((m) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, m.name), h("span", { class: "pill plain" }, m.role === "owner" ? "Owner" : "Staff")), h("span", { class: "small muted" }, m.email),
     owner && m.email !== me.email && !DEMO ? h("div", { class: "row" }, twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/members/" + m.id); await loadAccount(); })) : null)));
+  $("security-card").hidden = !!DEMO;
+  const on = !!me.two_step, st = $("ts-status");
+  st.className = "pill " + (on ? "ok" : "plain"); st.textContent = on ? "Two-step on" : "Password only";
+  $("ts-off").hidden = on; $("ts-on").hidden = !on; if (!on) $("ts-codes").hidden = true;
   $("b-invite").hidden = !owner || !!DEMO; $("audit-card").hidden = !owner || !!DEMO; $("danger-card").hidden = !owner || !!DEMO;
   if (owner && !DEMO) {
     const trail = await api("GET", "/api/audit");
@@ -718,6 +971,29 @@ async function loadAccount() {
   }
 }
 $("b-invite").addEventListener("click", async () => { try { const out = await api("POST", "/api/invites", { role: "staff" }); $("invite-code").textContent = out.code; $("invite-out").hidden = false; } catch (e) { flash(e.message); } });
+$("b-ts-setup").addEventListener("click", async () => {
+  fail("ts-err");
+  try { const out = await api("POST", "/api/two-step/setup"); $("ts-secret").textContent = out.secret.replace(/(.{4})/g, "$1 ").trim(); $("ts-link").href = out.uri; $("ts-setup").hidden = false; $("b-ts-setup").hidden = true; $("ts-code").focus(); }
+  catch (e) { fail("ts-err", e); }
+});
+$("b-ts-on").addEventListener("click", async () => {
+  fail("ts-err");
+  try {
+    const out = await api("POST", "/api/two-step/enable", { code: $("ts-code").value });
+    S.me.two_step = true; $("ts-code").value = ""; $("ts-setup").hidden = true; $("b-ts-setup").hidden = false;
+    await loadAccount(); $("ts-recovery").textContent = out.recovery_codes.join("  "); $("ts-codes").hidden = false;
+  } catch (e) { fail("ts-err", e); }
+});
+$("b-ts-off").addEventListener("click", async () => {
+  fail("ts-err");
+  try { await api("POST", "/api/two-step/disable", { password: $("ts-off-password").value, code: $("ts-off-code").value }); S.me.two_step = false; $("ts-off-password").value = ""; $("ts-off-code").value = ""; await loadAccount(); flash("Two-step sign-in is off.", true); }
+  catch (e) { fail("ts-err", e); }
+});
+$("f-password").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("pw-err");
+  try { await api("POST", "/api/password", { current: $("pw-current").value, new: $("pw-new").value }); ev.target.reset(); flash("Password changed. Other devices have been signed out.", true); }
+  catch (e) { fail("pw-err", e); }
+});
 let armedDelete = false;
 $("b-delete").addEventListener("click", async (ev) => {
   fail("del-err");

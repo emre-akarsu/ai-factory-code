@@ -38,16 +38,21 @@ def read_all(files, company):
 
 
 def main():
+    return run(False) + run(True)
+
+
+def run(vat):
     bad = 0
+    tag = "vat_" if vat else ""
 
     def check(name, got, want):
         nonlocal bad
         ok = got == want if not isinstance(want, float) else abs(got - want) < 0.005
         bad += not ok
-        print(f"books check={name} status={'pass' if ok else 'fail'}" + ("" if ok else f" got={got} want={want}"))
+        print(f"books check={tag}{name} status={'pass' if ok else 'fail'}" + ("" if ok else f" got={got} want={want}"))
 
     t0 = time.time()
-    files, exp = make_company.generate(7)
+    files, exp = make_company.generate(7, vat)
     docs = read_all(files, exp["company"])
     t1 = time.time()
     pack = books.build(exp["company"], docs, RULES, RATES)
@@ -74,9 +79,11 @@ def main():
     kinds = collections.Counter(q["kind"] for q in pack["queries"])
     for kind, want in exp["queries"].items():
         check("queries_" + kind, kinds[kind], want)
-    extra = sorted(set(kinds) - set(exp["queries"]) - {"vat_close", "suspense"})
+    extra = sorted(set(kinds) - set(exp["queries"]) - {"suspense"})
     check("no_unplanned_question_kinds", extra, [])
-    check("vat_close_flagged", kinds["vat_close"], 1)
+    for key, want in exp["vat"].items():
+        check("vat_" + key, pack["vat"]["account"][key], want)
+    check("vat_owed_is_a_creditor", round(-tb.get("VAT control", 0.0), 2), exp["vat"]["owed"])
     check("no_blockers", pack["blockers"], 0)
     gap = next((q["detail"] for q in pack["queries"] if q["kind"] == "invoice_number_gap"), "")
     check("missing_invoice_named", exp["missing_invoice_number"] in gap, True)
@@ -92,10 +99,10 @@ def main():
     check("same_answer_whatever_the_upload_order", [s["fingerprint"] for s in again["steps"]], [s["fingerprint"] for s in pack["steps"]])
     without = books.build(exp["company"], [d for d in docs if "statement-2025-09" not in d["name"]], RULES, RATES)
     check("missing_statement_blocks_the_pack", without["status"], "blocked")
-    print(f"books files={len(files)} documents={len(docs)} ledger_lines={len(pack['ledger'])} questions={len(pack['queries'])} read_secs={t1 - t0:.2f} build_secs={t2 - t1:.2f} "
+    print(f"books company={'vat_registered' if vat else 'not_registered'} files={len(files)} documents={len(docs)} ledger_lines={len(pack['ledger'])} questions={len(pack['queries'])} read_secs={t1 - t0:.2f} build_secs={t2 - t1:.2f} "
           f"status={'pass' if not bad else 'fail'} failed={bad}")
-    return 1 if bad else 0
+    return bad
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(1 if main() else 0)

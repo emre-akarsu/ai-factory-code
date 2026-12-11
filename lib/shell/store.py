@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER
   csrf TEXT NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS invites(code_hash TEXT PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
   role TEXT NOT NULL, expires REAL NOT NULL, used_by INTEGER);
+CREATE TABLE IF NOT EXISTS codes(kind TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL,
+  expires REAL NOT NULL, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind, user_id));
+CREATE TABLE IF NOT EXISTS recovery(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, to_addr TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, sent INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS attempts(key TEXT NOT NULL, at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_key ON attempts(key, at);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, org_id INTEGER NOT NULL, user_id INTEGER,
@@ -27,7 +31,17 @@ def connect(path):
     return db
 
 
-def migrate(path, extra=""):
+ADDED = {"users": {"verified": "INTEGER NOT NULL DEFAULT 1", "totp_secret": "TEXT", "totp_on": "INTEGER NOT NULL DEFAULT 0", "totp_last": "INTEGER NOT NULL DEFAULT 0", "scope_id": "INTEGER"},
+         "invites": {"scope_id": "INTEGER"}}
+
+
+def migrate(path, extra="", added=None):
+    """Create what is missing. Columns added after the first release are added to older databases here."""
     db = connect(path)
     db.executescript(SCHEMA + extra)
+    for table, columns in {**ADDED, **(added or {})}.items():
+        have = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in have:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
     db.close()

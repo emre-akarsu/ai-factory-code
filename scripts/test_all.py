@@ -48,7 +48,21 @@ def main():
             break
         except OSError:
             time.sleep(0.1)
+    port3 = free_port()
+    mail_db = os.path.join(tmp, "mail.db")
+    with_mail = subprocess.Popen([PY, "apps/accountant/server.py", "--port", str(port3), "--db", mail_db, "--email", "outbox", "--requests-per-minute", "100000"],
+                                 cwd=ROOT, stdout=subprocess.DEVNULL, stderr=open(os.path.join(tmp, "mail-server.log"), "w"))
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port3), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
     jobs = {  # name: (command, exit code that counts as right)
+        "scans_pdf_photo_and_model_stand_in": ([PY, "scripts/test_scans.py"], 0),
+        "operator_tool": ([PY, "scripts/test_admin.py"], 0),
+        "practice_wide_and_client_phone": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--client"], 0),
+        "product_security_screens": ([PY, "scripts/test_workflow_ui.py", "--url", f"http://127.0.0.1:{port3}/", "--security", "--db", mail_db], 0),
         "books_documents_to_pack": ([PY, "scripts/test_books.py"], 0),
         "found_invoices": ([PY, "scripts/run_found_invoices.py"], 0),
         "shell_cases": ([PY, "scripts/run_shell_cases.py"], 0),
@@ -86,7 +100,8 @@ def main():
     finally:
         server.terminate()
         product.terminate()
-    log = open(os.path.join(tmp, "server.log")).read()
+        with_mail.terminate()
+    log = open(os.path.join(tmp, "server.log")).read() + open(os.path.join(tmp, "mail-server.log")).read()
     print(f"product_server errors_logged={log.count('Traceback')}")
     bad = 0
     for name, ok, secs, last, fails in results:

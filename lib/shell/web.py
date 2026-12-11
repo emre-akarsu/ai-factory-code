@@ -9,6 +9,7 @@ import hmac
 import json
 import re
 import secrets
+import ssl
 import sys
 import threading
 import time
@@ -17,10 +18,13 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import Refused, audit, identity, store
+from . import Refused, audit, identity, mail, store
 
 HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
            "Cache-Control": "no-store", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+
+
+OPEN_TO_UNVERIFIED = {"/api/verify", "/api/verify/resend", "/api/signout"}
 
 
 class Request:
@@ -54,9 +58,10 @@ class App:
         store.migrate(self.db_path, schema)
         _identity_routes(self)
 
-    def route(self, method, pattern, auth=True, owner=False):
+    def route(self, method, pattern, auth=True, owner=False, client=False):
+        """client=True opens the route to outside people (role "client"). Everything else is for the practice's own staff."""
         def add(fn):
-            self.routes.append((method, re.compile(pattern + r"\Z"), fn, auth, owner))
+            self.routes.append((method, re.compile(pattern + r"\Z"), fn, auth, owner, client))
             return fn
         return add
 
@@ -92,7 +97,7 @@ class App:
                        "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
                 return 200, {**HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp}, self.page(nonce).encode()
             seen = False
-            for m, pattern, fn, auth, owner in self.routes:
+            for m, pattern, fn, auth, owner, client in self.routes:
                 match = pattern.match(path)
                 if not match:
                     continue
@@ -110,6 +115,10 @@ class App:
                         raise Refused(401, "sign_in", "Sign in first.")
                     if method != "GET" and not hmac.compare_digest(headers.get("X-CSRF", ""), req.session["csrf"]):
                         raise Refused(403, "bad_token", "This request did not come from the app. Reload and try again.")
+                    if not req.session["verified"] and path not in OPEN_TO_UNVERIFIED:
+                        raise Refused(403, "confirm_email", "Confirm your email address first.")
+                    if req.session["role"] == "client" and not client:
+                        raise Refused(403, "staff_only", "This is for the practice's own staff.")
                     if owner and req.session["role"] != "owner":
                         raise Refused(403, "owner_only", "Only the practice owner can do this.")
                 out = fn(req)
@@ -132,7 +141,8 @@ class App:
         else:
             data = json.dumps(payload, separators=(",", ":")).encode()
             extra["Content-Type"] = "application/json"
-        return status, {**HEADERS, "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'", **extra}, data
+        secure = {"Strict-Transport-Security": "max-age=31536000"} if self.secure else {}
+        return status, {**HEADERS, **secure, "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'", **extra}, data
 
     def handler(app):
         class Handler(BaseHTTPRequestHandler):
@@ -167,8 +177,19 @@ class App:
             do_GET = do_POST = do_DELETE = do_PUT = serve
         return Handler
 
-    def serve(self, host, port):
-        Server((host, port), self.handler()).serve_forever()
+    def server(self, host, port, cert=None, key=None):
+        """With a certificate and key the server speaks HTTPS itself. Without, put it behind something that does."""
+        httpd = Server((host, port), self.handler())
+        if cert:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(cert, key)
+            httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
+            self.secure = True
+        return httpd
+
+    def serve(self, host, port, cert=None, key=None):
+        self.server(host, port, cert, key).serve_forever()
 
 
 def _identity_routes(app):
@@ -178,7 +199,8 @@ def _identity_routes(app):
     def me(req):
         s = req.session
         return {"email": s["email"], "name": s["name"], "role": s["role"], "practice": s["org_name"], "plan": s["plan"],
-                "csrf": s["csrf"], "limits": cfg.get("plans", {}).get(s["plan"], {})}
+                "csrf": s["csrf"], "limits": cfg.get("plans", {}).get(s["plan"], {}), "verified": bool(s["verified"]), "two_step": bool(s["totp_on"]),
+                "email_on": mail.on(cfg), "scope": s["scope_id"]}
 
     @app.route("GET", "/api/health", auth=False)
     def health(req):
@@ -197,11 +219,53 @@ def _identity_routes(app):
     @app.route("POST", "/api/signin", auth=False)
     def signin(req):
         b = req.json()
-        token = identity.sign_in(req.db, cfg, b.get("email"), b.get("password"))
+        token = identity.sign_in(req.db, cfg, b.get("email"), b.get("password"), b.get("code"))
         req.session = identity.session(req.db, token)
         return 200, me(req), {"Set-Cookie": app.cookie(token, age)}
 
-    @app.route("POST", "/api/signout")
+    @app.route("POST", "/api/verify", client=True)
+    def verify(req):
+        identity.verify_email(req.db, req.session, req.json().get("code"))
+        req.session = identity.session(req.db, req.token)
+        return me(req)
+
+    @app.route("POST", "/api/verify/resend", client=True)
+    def resend(req):
+        identity.send_verification(req.db, cfg, req.session["user_id"], req.session["email"])
+        return {"ok": True}
+
+    @app.route("POST", "/api/reset/request", auth=False)
+    def reset_request(req):
+        identity.request_reset(req.db, cfg, req.json().get("email"))
+        return {"ok": True}
+
+    @app.route("POST", "/api/reset/confirm", auth=False)
+    def reset_confirm(req):
+        b = req.json()
+        identity.confirm_reset(req.db, cfg, b.get("email"), b.get("code"), b.get("password"))
+        return {"ok": True}
+
+    @app.route("POST", "/api/password", client=True)
+    def password(req):
+        b = req.json()
+        identity.change_password(req.db, cfg, req.session, req.token, b.get("current"), b.get("new"))
+        return {"ok": True}
+
+    @app.route("POST", "/api/two-step/setup", client=True)
+    def two_setup(req):
+        return identity.two_step_setup(req.db, req.session)
+
+    @app.route("POST", "/api/two-step/enable", client=True)
+    def two_enable(req):
+        return {"recovery_codes": identity.two_step_enable(req.db, req.session, req.json().get("code"))}
+
+    @app.route("POST", "/api/two-step/disable", client=True)
+    def two_disable(req):
+        b = req.json()
+        identity.two_step_disable(req.db, req.session, b.get("password"), b.get("code"))
+        return {"ok": True}
+
+    @app.route("POST", "/api/signout", client=True)
     def signout(req):
         identity.sign_out(req.db, req.token)
         req.log("signed_out")
@@ -217,7 +281,10 @@ def _identity_routes(app):
 
     @app.route("POST", "/api/invites", owner=True)
     def invite(req):
-        return 201, {"code": identity.create_invite(req.db, req.session, req.json().get("role", "staff"))}
+        role = req.json().get("role", "staff")
+        if role == "client":
+            raise Refused(400, "bad_role", "Invite a client from the client's own page.")
+        return 201, {"code": identity.create_invite(req.db, req.session, role)}
 
     @app.route("DELETE", r"/api/members/(\d+)", owner=True)
     def remove(req):

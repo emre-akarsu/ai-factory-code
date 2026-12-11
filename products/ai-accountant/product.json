@@ -57,7 +57,9 @@
    "audit": true,
    "rate_limit": true,
    "export_and_delete": true,
-   "plans": true
+   "plans": true,
+   "email": true,
+   "two_step": true
   },
   "password_min_length": 10,
   "session_hours": 12,
@@ -68,7 +70,10 @@
    "types": [
     "xml",
     "csv",
-    "zip"
+    "zip",
+    "pdf",
+    "png",
+    "jpg"
    ],
    "max_file_kb": 5120,
    "max_zip_mb": 30,
@@ -82,6 +87,16 @@
    "practice": {
     "clients": 200,
     "documents_per_client": 20000
+   }
+  },
+  "email": {
+   "backend": "off",
+   "verify": true,
+   "from": "no-reply@example.com",
+   "smtp": {
+    "host": "",
+    "port": 587,
+    "starttls": true
    }
   }
  }

@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "apps" / "accountant"))
+from lib.shell import identity, store  # noqa: E402
 import make_company  # noqa: E402
 import server  # noqa: E402
 
@@ -47,10 +48,24 @@ def payload(spec, files):
 
 def run_case(case, files):
     with tempfile.TemporaryDirectory() as tmp:
-        app = server.make_app(pathlib.Path(tmp) / "case.db")
+        setup = case["input"].get("setup", [])
+        path_db = pathlib.Path(tmp) / "case.db"
+        cfg = {**server.CFG, "email": {**server.CFG["email"], "backend": "outbox"}} if "email" in setup else server.CFG
+        app = server.make_app(path_db, cfg=cfg)
         jar, saved = {}, {}
 
-        def call(who, method, path, body=b"", kind="application/json", name=None, csrf=True, cookie=None):
+        def mailed(address):
+            db = store.connect(path_db)
+            row = db.execute("SELECT body FROM outbox WHERE to_addr=? ORDER BY id DESC LIMIT 1", (address,)).fetchone()
+            db.close()
+            return row["body"].split("code is: ")[1].split()[0] if row and "code is: " in row["body"] else None
+
+        def dig(value, dotted):
+            for part in dotted.split("."):
+                value = value[int(part)] if isinstance(value, list) else (value or {}).get(part)
+            return value
+
+        def call(who, method, path, body=b"", kind="application/json", name=None, csrf=True, cookie=None, x_request=None):
             headers = {"Content-Type": kind}
             s = jar.get(who)
             if cookie or s:
@@ -61,6 +76,8 @@ def run_case(case, files):
                 headers["X-CSRF"] = csrf
             if name:
                 headers["X-Filename"] = name
+            if x_request:
+                headers["X-Request"] = str(x_request)
             status, out, data = app.handle(method, path, headers, body, "10.0.0.1")
             parsed = json.loads(data) if out["Content-Type"] == "application/json" else None
             return status, out, parsed
@@ -69,29 +86,41 @@ def run_case(case, files):
             status, out, me = call(None, "POST", "/api/signup", json.dumps({"email": email, "password": password, "name": name, "practice": practice, "invite": invite}).encode())
             assert status == 201, me
             jar[who] = {"sid": out["Set-Cookie"].split(";")[0][4:], "csrf": me["csrf"]}
+            if "email" in setup:
+                assert call(who, "POST", "/api/verify", json.dumps({"code": mailed(email)}).encode())[0] == 200
 
         for who, (email, password, name, practice) in PEOPLE.items():
             join(who, email, password, name, practice)
-        setup = case["input"].get("setup", [])
         if "sample" in setup:
             saved["client"] = call("amy", "POST", "/api/sample", b"{}")[2]["id"]
         if "staff" in setup:
             join("sam", "sam@example.com", "sam long passphrase", "Sam", invite=call("amy", "POST", "/api/invites", b"{}")[2]["code"])
         statuses, bodies = [], {}
         for n, step in enumerate(case["input"]["steps"]):
+            if "outbox" in step or "totp" in step:
+                value = mailed(step["outbox"]) if "outbox" in step else identity.totp_now(saved[step["totp"]])
+                saved[step["save"]] = value
+                statuses.append(200 if value else 404)
+                continue
             path = step["path"]
             for key, value in saved.items():
                 path = path.replace("{" + key + "}", str(value))
             who = step["as"] if step["as"] in jar else None
             if "file" in step:
-                status, _, parsed = call(who, step["method"], path, payload(step["file"], files), "application/octet-stream", step["file"]["name"], step.get("csrf", True), step.get("cookie"))
+                status, _, parsed = call(who, step["method"], path, payload(step["file"], files), "application/octet-stream", step["file"]["name"], step.get("csrf", True), step.get("cookie"),
+                                         saved.get(step["x_request"]) if step.get("x_request") else None)
             else:
-                raw = step["raw"].encode() if "raw" in step else json.dumps(json.loads(json.dumps(step.get("json", {})).replace("{code}", str(saved.get("code", ""))))).encode() if step["method"] != "GET" else b""
-                status, _, parsed = call(who, step["method"], path, raw, "application/json", None, step.get("csrf", True), step.get("cookie"))
+                text = json.dumps(step.get("json", {}))
+                for key, value in saved.items():
+                    text = text.replace("{" + key + "}", str(value))
+                raw = step["raw"].encode() if "raw" in step else text.encode() if step["method"] != "GET" else b""
+                status, out, parsed = call(who, step["method"], path, raw, "application/json", None, step.get("csrf", True), step.get("cookie"))
+                if step.get("becomes") and "Set-Cookie" in out and (parsed or {}).get("csrf"):
+                    jar[step["becomes"]] = {"sid": out["Set-Cookie"].split(";")[0][4:], "csrf": parsed["csrf"]}
             statuses.append(status)
             bodies[str(n)] = parsed
             for key, field in step.get("save", {}).items():
-                saved[key] = (parsed or {}).get(field)
+                saved[key] = dig(parsed, field)
         exp = case["expected"]
         ok = statuses == exp["status"] and all(subset(want, bodies.get(n)) for n, want in exp.get("json", {}).items())
         return case["id"], ok, statuses, {n: bodies.get(n) for n in exp.get("json", {})}

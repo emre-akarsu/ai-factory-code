@@ -4,7 +4,8 @@
  "bill_rules": [
   {
    "match": "client dinner|client lunch|entertain",
-   "account": "Client entertaining"
+   "account": "Client entertaining",
+   "vat_blocked": true
   },
   {
    "match": "\\brent\\b",
@@ -62,6 +63,10 @@
    "account": "PAYE and NI"
   },
   {
+   "match": "hmrc vat",
+   "account": "VAT control"
+  },
+  {
    "match": "hmrc corporation tax|hmrc ct",
    "account": "Corporation tax liability"
   },
@@ -102,7 +107,8 @@
   "Profit and loss reserve": "equity",
   "Dividends": "equity",
   "Sales": "income",
-  "Corporation tax charge": "tax"
+  "Corporation tax charge": "tax",
+  "VAT control": "creditor"
  },
  "small_equipment_account": "Office costs"
 }
