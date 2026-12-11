@@ -105,6 +105,57 @@ def https_and_mail():
         server.make_app(tmp / "old.db")
         row = sqlite3.connect(tmp / "old.db").execute("SELECT verified, totp_on FROM users").fetchone()
         check("older_database_upgraded_in_place", row == (1, 0))
+        # -- an older database with documents in it: what clients had sent is marked as theirs, once
+        older = sqlite3.connect(tmp / "older.db")
+        older.executescript("CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'trial', created REAL NOT NULL);"
+                            "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, pw BLOB NOT NULL, salt BLOB NOT NULL, org_id INTEGER NOT NULL, role TEXT NOT NULL, created REAL NOT NULL);"
+                            "CREATE TABLE companies(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL, period_from TEXT NOT NULL, period_to TEXT NOT NULL, settings TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);"
+                            "CREATE TABLE documents(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, issues TEXT NOT NULL, parsed TEXT, data BLOB, uploaded_by INTEGER, at REAL NOT NULL);"
+                            "INSERT INTO orgs VALUES(1,'Old','trial',0); INSERT INTO users VALUES(1,'staff@example.com','S',x'00',x'00',1,'owner',0); INSERT INTO users VALUES(2,'client@example.com','C',x'00',x'00',1,'client',0);"
+                            "INSERT INTO companies VALUES(1,1,'C Ltd','2025-04-01','2026-03-31','{}',0,0);"
+                            "INSERT INTO documents VALUES(1,1,'by-staff.csv','',1,'bank','accepted','[]',NULL,NULL,1,0); INSERT INTO documents VALUES(2,1,'by-client.csv','',1,'bank','accepted','[]',NULL,NULL,2,0);")
+        older.commit(); older.close()
+        server.make_app(tmp / "older.db")
+        marks = sqlite3.connect(tmp / "older.db").execute("SELECT name, from_client FROM documents ORDER BY id").fetchall()
+        check("older_documents_marked_as_sent_by_client", marks == [("by-staff.csv", 0), ("by-client.csv", 1)], f"got={marks}")
+        again = sqlite3.connect(tmp / "older.db"); again.execute("UPDATE documents SET from_client=0 WHERE id=2"); again.commit(); again.close()
+        server.make_app(tmp / "older.db")
+        check("marking_runs_once_only", sqlite3.connect(tmp / "older.db").execute("SELECT from_client FROM documents WHERE id=2").fetchone()[0] == 0)
+
+        # -- behind a proxy: limits follow the visitor, and a visitor cannot choose their own address
+        import email.message
+        def heads(*values):
+            m = email.message.Message()
+            for v in values:
+                m["X-Forwarded-For"] = v
+            return m
+        direct, one, two = server.make_app(tmp / "p0.db"), server.make_app(tmp / "p1.db", proxy_hops=1), server.make_app(tmp / "p2.db", proxy_hops=2)
+        check("served_directly_ignores_the_header", direct.visitor("10.0.0.1", heads("6.6.6.6")) == "10.0.0.1")
+        check("one_proxy_takes_the_last_entry", one.visitor("10.0.0.1", heads("6.6.6.6, 7.7.7.7")) == "7.7.7.7" and one.visitor("10.0.0.1", heads("6.6.6.6", "7.7.7.7")) == "7.7.7.7")
+        check("two_proxies_take_the_one_before_last", two.visitor("10.0.0.1", heads("6.6.6.6, 7.7.7.7, 10.0.0.9")) == "7.7.7.7")
+        check("missing_short_or_nonsense_header_falls_back", one.visitor("10.0.0.1", heads()) == "10.0.0.1" and two.visitor("10.0.0.1", heads("7.7.7.7")) == "10.0.0.1"
+              and one.visitor("10.0.0.1", heads("not an address")) == "10.0.0.1" and one.visitor("10.0.0.1", heads("7.7.7.7, " + "x" * 5000)) == "10.0.0.1")
+        check("ipv6_is_read", one.visitor("10.0.0.1", heads("2001:db8::1")) == "2001:db8::1")
+        limited = server.make_app(tmp / "wire.db", cfg={**server.CFG, "requests_per_minute": 5}, proxy_hops=1)
+        httpd = limited.server("127.0.0.1", 0)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        plain = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        def get(forwarded):
+            req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/api/health", headers={"X-Forwarded-For": forwarded})
+            try:
+                with plain.open(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        codes = [get("9.9.9.9") for _ in range(6)]
+        check("over_the_wire_limit_follows_the_visitor", codes == [200] * 5 + [429] and get("8.8.8.8") == 200, f"got={codes}")
+        check("typing_another_address_in_front_does_not_help", get("1.2.3.4, 9.9.9.9") == 429)
+        httpd.shutdown()
+        many = server.make_app(tmp / "many.db")
+        for n in range(20500):
+            many.hits[f"10.{n >> 16}.{(n >> 8) & 255}.{n & 255}"]
+        many.limited("11.0.0.1")
+        check("address_table_is_pruned", len(many.hits) < 100, f"size={len(many.hits)}")
 
 
 def main():

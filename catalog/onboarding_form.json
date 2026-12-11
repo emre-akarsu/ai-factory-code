@@ -1,0 +1,15 @@
+{
+  "note": "What a practice asks a new company client. Deliberately no tax references, National Insurance numbers, dates of birth or bank account numbers: this form is not the place for them.",
+  "fields": [
+    {"id": "company_number", "label": "Company number", "hint": "Eight characters, on the certificate of incorporation", "pattern": "^[A-Za-z0-9]{8}$", "required": true},
+    {"id": "registered_office", "label": "Registered office address", "long": true, "required": true},
+    {"id": "trade", "label": "What the company does", "required": true},
+    {"id": "directors", "label": "Directors' full names", "long": true, "required": true},
+    {"id": "shareholders", "label": "Shareholders, and how much each holds", "long": true, "required": true},
+    {"id": "payroll", "label": "Does the company run a payroll?", "choices": ["Yes", "No"], "required": true},
+    {"id": "vat_number", "label": "VAT number, if registered"},
+    {"id": "bank", "label": "Which bank the company uses"},
+    {"id": "previous_accountant", "label": "Previous accountant's name and email, if any", "long": true},
+    {"id": "contact_phone", "label": "Best phone number for questions"}
+  ]
+}

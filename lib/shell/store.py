@@ -39,9 +39,15 @@ def migrate(path, extra="", added=None):
     """Create what is missing. Columns added after the first release are added to older databases here."""
     db = connect(path)
     db.executescript(SCHEMA + extra)
-    for table, columns in {**ADDED, **(added or {})}.items():
+    new = []
+    wanted = {table: dict(columns) for table, columns in ADDED.items()}
+    for table, columns in (added or {}).items():             # a product may add columns to a table the shell also extends
+        wanted.setdefault(table, {}).update(columns)
+    for table, columns in wanted.items():
         have = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
         for name, kind in columns.items():
             if name not in have:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                new.append((table, name))
     db.close()
+    return new

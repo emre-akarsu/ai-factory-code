@@ -26,7 +26,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from lib import accounting as acc, books, scans  # noqa: E402
-from lib.shell import Refused, uploads, web  # noqa: E402
+from lib.shell import Refused, store, uploads, web  # noqa: E402
 import make_company  # noqa: E402
 sys.path.insert(0, str(HERE))
 import website  # noqa: E402
@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, org_id INTEGER NOT 
   period_from TEXT NOT NULL, period_to TEXT NOT NULL, settings TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, name TEXT NOT NULL,
   sha256 TEXT NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, issues TEXT NOT NULL, parsed TEXT, data BLOB,
-  uploaded_by INTEGER, at REAL NOT NULL);
+  uploaded_by INTEGER, at REAL NOT NULL, from_client INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS documents_company ON documents(company_id, status);
+CREATE TABLE IF NOT EXISTS onboarding(company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, details TEXT, details_by TEXT, details_at REAL,
+  letter_text TEXT, letter_sha TEXT, letter_by TEXT, letter_at REAL, accepted_name TEXT, accepted_sha TEXT, accepted_at REAL, accepted_email TEXT,
+  id_check TEXT, authorisation TEXT, clearance TEXT);
 CREATE TABLE IF NOT EXISTS decisions(company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, step TEXT NOT NULL, state TEXT NOT NULL,
   note TEXT NOT NULL, fingerprint TEXT NOT NULL, by_name TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(company_id, step));
 """
@@ -118,6 +121,49 @@ def record_answer(db, request_id, name, text):
     if text:
         db.execute("INSERT INTO request_messages(request_id, by_name, side, text, at) VALUES(?,?,?,?,?)", (request_id, name, "client", text, time.time()))
     db.execute("UPDATE requests SET status='answered', answer=CASE WHEN ?='' THEN answer ELSE ? END, answered_by=?, answered_at=? WHERE id=?", (text, text, name, time.time(), request_id))
+
+
+FORM = json.loads((ROOT / "catalog" / "onboarding_form.json").read_text())["fields"]
+RISK = ("low", "normal", "high")
+PROGRESS = ("not_started", "requested", "received", "not_needed")
+
+
+def onboarding_of(db, company_id):
+    """Where one client stands. The product records these steps; it performs none of the checks itself."""
+    row = db.execute("SELECT * FROM onboarding WHERE company_id=?", (company_id,)).fetchone()
+    r = dict(row) if row else {}
+    details = json.loads(r.get("details") or "null")
+    missing = [f["label"] for f in FORM if f.get("required") and not (details or {}).get(f["id"])]
+    letter = None
+    if r.get("letter_text"):
+        current = r.get("accepted_sha") == r["letter_sha"]
+        letter = {"text": r["letter_text"], "issued_by": r["letter_by"], "issued_at": r["letter_at"],
+                  "accepted": {"name": r["accepted_name"], "at": r["accepted_at"]} if current else None, "changed_since_accepted": bool(r.get("accepted_sha")) and not current}
+    id_check = json.loads(r.get("id_check") or "null")
+    authorisation = json.loads(r.get("authorisation") or "null") or {"state": "not_started", "note": ""}
+    clearance = json.loads(r.get("clearance") or "null") or {"state": "not_started", "note": ""}
+    steps = [{"id": "details", "title": "Company details", "who": "client", "done": details is not None and not missing},
+             {"id": "letter", "title": "Engagement letter", "who": "client", "done": bool(letter and letter["accepted"])},
+             {"id": "id_check", "title": "Identity check", "who": "practice", "done": bool(id_check)},
+             {"id": "authorisation", "title": "HMRC authorisation", "who": "practice", "done": authorisation["state"] in ("received", "not_needed")},
+             {"id": "clearance", "title": "Clearance letter", "who": "practice", "done": clearance["state"] in ("received", "not_needed")}]
+    return {"details": details, "details_by": r.get("details_by"), "details_at": r.get("details_at"), "missing": missing, "letter": letter, "id_check": id_check,
+            "authorisation": authorisation, "clearance": clearance, "steps": steps, "done": sum(s["done"] for s in steps), "of": len(steps)}
+
+
+def onboarding_set(db, company_id, **columns):
+    db.execute("INSERT OR IGNORE INTO onboarding(company_id) VALUES(?)", (company_id,))
+    db.execute(f"UPDATE onboarding SET {', '.join(k + '=?' for k in columns)} WHERE company_id=?", (*columns.values(), company_id))
+
+
+def letter_copy(company, state):
+    letter = state["letter"]
+    if not letter:
+        raise Refused(404, "no_letter", "No engagement letter has been sent yet.")
+    stamp = lambda t: time.strftime("%d %B %Y at %H:%M UTC", time.gmtime(t))
+    foot = f"Accepted by {letter['accepted']['name']} on {stamp(letter['accepted']['at'])}." if letter["accepted"] else "Not yet accepted."
+    text = f"Engagement letter for {company}\nSent by {letter['issued_by']} on {stamp(letter['issued_at'])}.\n{foot}\n\n{letter['text']}\n"
+    return 200, text, {"Content-Type": "text/plain; charset=utf-8", "Content-Disposition": "attachment; filename=\"engagement-letter.txt\""}
 
 
 def client_emails(db, company_id):
@@ -222,9 +268,9 @@ def ingest(req, row, name, data):
             if keep:
                 seen.add(hashlib.sha256(item).hexdigest())
                 have += 1
-            db.execute("INSERT INTO documents(company_id, name, sha256, size, kind, status, issues, parsed, data, uploaded_by, at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO documents(company_id, name, sha256, size, kind, status, issues, parsed, data, uploaded_by, at, from_client) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                        (cid, inner, hashlib.sha256(item).hexdigest() if item else "", len(item), result["kind"], result["status"], json.dumps(result["issues"]),
-                        json.dumps(result["parsed"]) if keep else None, item if keep else None, req.session["user_id"], now))
+                        json.dumps(result["parsed"]) if keep else None, item if keep else None, req.session["user_id"], now, int(req.session["role"] in ("client", "link"))))
             results.append({"name": inner, "kind": KIND_LABEL[result["kind"]], "status": result["status"], "issues": result["issues"]})
         db.execute("UPDATE companies SET version=version+1 WHERE id=?", (cid,))
         db.execute("COMMIT")
@@ -277,6 +323,8 @@ def report_html(pack, practice):
              f"<h1>{e(c['name'])}</h1><p class='muted'>Year-end pack for {e(c['period_from'])} to {e(c['period_to'])}. Prepared for {e(practice)}.</p>",
              f"<p class='note'><strong>{e(label)}.</strong> {pack['approved']} of {len(pack['steps'])} steps approved, {len(pack['queries'])} questions raised. "
              "Prepared by software from the documents uploaded, using fixed rules. Not reviewed by a qualified accountant unless signed below. Nothing has been filed.</p>",
+             "<p class='muted'>Client approval: " + (lambda ca: "not given." if not ca else e(f"given by {ca['by']}" + time.strftime(" on %d %b %Y", time.gmtime(ca["at"])))
+                                                     + (", but the figures have changed since." if ca["stale"] else "."))(pack.get("client_approval")) + "</p>",
              "<h2>Profit and loss</h2>", table([(r["label"], money(r["value"]), "total" if r["kind"] == "total" else "") for r in pack["pnl"]]),
              "<h2>Balance sheet (micro-entity layout)</h2>",
              table([("Fixed assets", money(b["fixed_assets"]), ""), ("Current assets", money(b["current_assets"]), ""),
@@ -323,13 +371,13 @@ def business_routes(app):
     # ---- membership
     def membership(req):
         org = req.session["org_id"]
-        row = req.db.execute("SELECT plan, trial_ends, client_welcome FROM orgs WHERE id=?", (org,)).fetchone()
+        row = req.db.execute("SELECT plan, trial_ends, client_welcome, letter_template FROM orgs WHERE id=?", (org,)).fetchone()
         asked = req.db.execute("SELECT plan, status, at FROM plan_requests WHERE org_id=? ORDER BY id DESC LIMIT 1", (org,)).fetchone()
         left = None if row["plan"] != "trial" or not row["trial_ends"] else max(0, int((row["trial_ends"] - time.time() + 86399) // 86400))
         return {"plan": row["plan"], "plan_name": PLAN_NAMES.get(row["plan"], row["plan"]), "days_left": left, "ended": left == 0,
                 "usage": {"clients": req.db.execute("SELECT COUNT(*) FROM companies WHERE org_id=?", (org,)).fetchone()[0],
                           "documents": req.db.execute("SELECT COUNT(*) FROM documents d JOIN companies c ON c.id=d.company_id WHERE c.org_id=? AND d.status!='rejected'", (org,)).fetchone()[0]},
-                "limits": plans[row["plan"]], "request": dict(asked) if asked else None, "welcome_note": row["client_welcome"] or "",
+                "limits": plans[row["plan"]], "request": dict(asked) if asked else None, "welcome_note": row["client_welcome"] or "", "letter_template": row["letter_template"] or "",
                 "plans": [{"id": k, "name": PLAN_NAMES.get(k, k), "clients": p["clients"], "documents_per_client": p["documents_per_client"], "price": (SITE.get("prices") or {}).get(k)} for k, p in plans.items() if k != "trial"]}
 
     app.route("GET", "/api/membership")(membership)
@@ -438,16 +486,22 @@ def business_routes(app):
         return {"ok": True}
 
 
-def make_app(db_path, secure_cookies=False, cfg=None):
+def make_app(db_path, secure_cookies=False, cfg=None, proxy_hops=0):
     template = (HERE / "template.html").read_text()
-    app = web.App(db_path, cfg or CFG, SCHEMA, page=lambda nonce: template.replace("__NONCE__", nonce), secure_cookies=secure_cookies, page_path="/app")
+    app = web.App(db_path, cfg or CFG, SCHEMA, page=lambda nonce: template.replace("__NONCE__", nonce), secure_cookies=secure_cookies, page_path="/app",
+                  added={"documents": {"from_client": "INTEGER NOT NULL DEFAULT 0"}, "orgs": {"letter_template": "TEXT"}}, proxy_hops=proxy_hops)
+    if ("documents", "from_client") in app.new_columns:       # an older database: mark what its clients had already sent
+        db = store.connect(db_path)
+        db.execute("UPDATE documents SET from_client=1 WHERE uploaded_by IN (SELECT id FROM users WHERE role='client')")
+        db.close()
     business_routes(app)
 
     def listing(req):
         rows = req.db.execute("SELECT c.*, (SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status='accepted') AS accepted, "
                               "(SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status IN ('held','rejected')) AS attention "
                               "FROM companies c WHERE c.org_id=? ORDER BY c.id", (req.session["org_id"],)).fetchall()
-        return {"companies": [{**as_company(r), "accepted": r["accepted"], "attention": r["attention"]} for r in rows], "limit": plan(req)["clients"]}
+        return {"companies": [{**as_company(r), "accepted": r["accepted"], "attention": r["attention"],
+                               "onboarding": {k: v for k, v in onboarding_of(req.db, r["id"]).items() if k in ("done", "of")}} for r in rows], "limit": plan(req)["clients"]}
 
     app.route("GET", "/api/companies")(listing)
 
@@ -621,6 +675,112 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         req.log("client_access_removed", {"client": row["id"], "user": int(req.params[1])})
         return {"ok": True}
 
+    @app.route("GET", r"/api/companies/(\d+)/onboarding")
+    def onboarding_get(req):
+        row = company_row(req, req.params[0])
+        template = req.db.execute("SELECT letter_template FROM orgs WHERE id=?", (req.session["org_id"],)).fetchone()[0]
+        return {**onboarding_of(req.db, row["id"]), "form": FORM, "letter_template": template or ""}
+
+    @app.route("POST", r"/api/companies/(\d+)/onboarding/letter")
+    def onboarding_letter(req):
+        row = company_row(req, req.params[0])
+        open_for_changes(req.db, req.session["org_id"])
+        text = str(req.json().get("text") or "").strip()
+        if not 200 <= len(text) <= 20000:
+            raise Refused(400, "bad_letter", "Paste the whole engagement letter: between 200 and 20,000 characters.")
+        sha = hashlib.sha256(text.encode()).hexdigest()
+        before = req.db.execute("SELECT letter_sha FROM onboarding WHERE company_id=?", (row["id"],)).fetchone()
+        if before and before["letter_sha"] == sha:
+            return {"changed": False, **onboarding_of(req.db, row["id"])}
+        onboarding_set(req.db, row["id"], letter_text=text, letter_sha=sha, letter_by=req.session["name"], letter_at=time.time())
+        req.log("engagement_letter_sent", {"client": row["id"], "letter": sha[:12]})
+        from lib.shell import mail
+        for email in client_emails(req.db, row["id"]):
+            mail.send(req.db, req.app.cfg, email, "Your engagement letter is ready", f"{req.session['org_name']} has sent the engagement letter for {row['name']}.\n\nSign in to read and accept it.")
+        return {"changed": True, **onboarding_of(req.db, row["id"])}
+
+    @app.route("GET", r"/api/companies/(\d+)/onboarding/letter.txt")
+    def onboarding_letter_copy(req):
+        row = company_row(req, req.params[0])
+        return letter_copy(row["name"], onboarding_of(req.db, row["id"]))
+
+    @app.route("POST", r"/api/companies/(\d+)/onboarding/record")
+    def onboarding_record(req):
+        row = company_row(req, req.params[0])
+        open_for_changes(req.db, req.session["org_id"])
+        b, now = req.json(), time.time()
+        clean = lambda v, n: " ".join(str(v or "").split())[:n]
+        if "id_check" in b:
+            if b["id_check"] is None:
+                onboarding_set(req.db, row["id"], id_check=None)
+                req.log("identity_check_record_cleared", {"client": row["id"]})
+            else:
+                c = b["id_check"] if isinstance(b["id_check"], dict) else {}
+                method, risk = clean(c.get("method"), 160), c.get("risk")
+                if len(method) < 3 or risk not in RISK:
+                    raise Refused(400, "bad_record", "Say how identity was checked, and choose a risk level.")
+                onboarding_set(req.db, row["id"], id_check=json.dumps({"method": method, "risk": risk, "note": clean(c.get("note"), 400), "by": req.session["name"], "at": now}))
+                req.log("identity_check_recorded", {"client": row["id"], "risk": risk})
+        for key in ("authorisation", "clearance"):
+            if key in b:
+                c = b[key] if isinstance(b[key], dict) else {}
+                if c.get("state") not in PROGRESS:
+                    raise Refused(400, "bad_record", "Choose where this stands.")
+                onboarding_set(req.db, row["id"], **{key: json.dumps({"state": c["state"], "note": clean(c.get("note"), 400), "by": req.session["name"], "at": now})})
+                req.log(key + "_recorded", {"client": row["id"], "state": c["state"]})
+        return onboarding_of(req.db, row["id"])
+
+    @app.route("POST", "/api/practice/letter", owner=True)
+    def letter_template(req):
+        text = str(req.json().get("text") or "").strip()
+        if len(text) > 20000:
+            raise Refused(400, "bad_letter", "The letter is too long: 20,000 characters at most.")
+        req.db.execute("UPDATE orgs SET letter_template=? WHERE id=?", (text or None, req.session["org_id"]))
+        req.log("letter_template_changed")
+        return {"ok": True}
+
+    @app.route("POST", "/api/portal/details", client=True)
+    def portal_details(req):
+        row = portal_company(req)
+        open_for_changes(req.db, req.session["org_id"])
+        given = req.json().get("values")
+        if not isinstance(given, dict):
+            raise Refused(400, "bad_details", "Send the answers.")
+        out = {}
+        for f in FORM:
+            value = str(given.get(f["id"]) or "").strip()[:500]
+            if f.get("required") and not value:
+                raise Refused(400, "bad_details", f"Fill in: {f['label']}.")
+            if value and f.get("pattern") and not re.fullmatch(f["pattern"], value):
+                raise Refused(400, "bad_details", f"{f['label']}: {f['hint'][0].lower() + f['hint'][1:]}.")
+            if value and f.get("choices") and value not in f["choices"]:
+                raise Refused(400, "bad_details", f"{f['label']}: choose one of the answers.")
+            out[f["id"]] = value
+        onboarding_set(req.db, row["id"], details=json.dumps(out), details_by=req.session["name"], details_at=time.time())
+        req.log("client_details_given", {"client": row["id"]})
+        return {"ok": True}
+
+    @app.route("POST", "/api/portal/letter/accept", client=True)
+    def portal_letter_accept(req):
+        row = portal_company(req)
+        open_for_changes(req.db, req.session["org_id"])
+        current = req.db.execute("SELECT letter_sha FROM onboarding WHERE company_id=?", (row["id"],)).fetchone()
+        if not current or not current["letter_sha"]:
+            raise Refused(404, "no_letter", "No engagement letter has been sent yet.")
+        b = req.json()
+        if b.get("letter") != current["letter_sha"][:12]:      # the practice changed the letter while this screen was open
+            raise Refused(409, "letter_changed", "The letter has changed. Reload and read it again.")
+        if b.get("agree") is not True or " ".join(str(b.get("name") or "").split()).lower() != req.session["name"].lower():
+            raise Refused(400, "not_confirmed", "Tick the box and type your full name exactly as on your account.")
+        onboarding_set(req.db, row["id"], accepted_name=req.session["name"], accepted_sha=current["letter_sha"], accepted_at=time.time(), accepted_email=req.session["email"])
+        req.log("engagement_letter_accepted", {"client": row["id"], "letter": current["letter_sha"][:12]})
+        return {"ok": True}
+
+    @app.route("GET", "/api/portal/letter.txt", client=True)
+    def portal_letter_copy(req):
+        row = portal_company(req)
+        return letter_copy(row["name"], onboarding_of(req.db, row["id"]))
+
     @app.route("POST", "/api/practice/welcome", owner=True)
     def welcome_note(req):
         note = str(req.json().get("note") or "").strip()[:600]
@@ -728,16 +888,21 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         pack, _ = pack_for(req, row)
         ready = pack["status"] == "signed_off"
         uploads = [{"name": d["name"], "status": CLIENT_WORDS[d["status"]], "why": json.loads(d["issues"])[:1] if d["status"] == "rejected" else []}
-                   for d in req.db.execute("SELECT d.name, d.status, d.issues FROM documents d JOIN users u ON u.id=d.uploaded_by WHERE d.company_id=? AND u.role='client' ORDER BY d.id DESC LIMIT 200", (row["id"],))]
+                   for d in req.db.execute("SELECT name, status, issues FROM documents d WHERE company_id=? AND from_client=1 ORDER BY id DESC LIMIT 200", (row["id"],))]
         mine = req.db.execute("SELECT u.welcome_hidden, o.client_welcome FROM users u JOIN orgs o ON o.id=u.org_id WHERE u.id=?", (req.session["user_id"],)).fetchone()
         asked = request_rows(req.db, row["id"])
+        state = onboarding_of(req.db, row["id"])
+        sha = req.db.execute("SELECT letter_sha FROM onboarding WHERE company_id=?", (row["id"],)).fetchone()
+        ob = {"form": FORM, "details": state["details"], "missing": state["missing"], "letter": {**state["letter"], "id": sha["letter_sha"][:12]} if state["letter"] else None}
         first = [{"title": "Create your account", "detail": "Done.", "done": True},
+                 {"title": "Tell us about the company", "detail": "A short form below. It saves your accountant asking by email.", "done": state["steps"][0]["done"]},
+                 *([{"title": "Accept the engagement letter", "detail": "Read it below, then type your name to accept.", "done": state["steps"][1]["done"]}] if state["letter"] else []),
                  {"title": "Answer the questions", "detail": "Each question is listed below. Answer in words, attach a document, or both." if asked else "Nothing yet. Questions will appear here.",
                   "done": any(r["answered_by"] == req.session["name"] for r in asked)},
                  {"title": "Send your first document", "detail": "Use Take a photo or Choose files. Send things as you get them, not all at the year end.", "done": bool(req.db.execute("SELECT 1 FROM documents WHERE company_id=? AND uploaded_by=? AND status!='rejected' LIMIT 1", (row["id"], req.session["user_id"])).fetchone())},
                  {"title": "Turn on two-step sign-in", "detail": "On the Account screen. It keeps your company's records safe if your password leaks.", "done": bool(req.session["totp_on"])}]
         welcome = {"note": mine["client_welcome"] or "", "steps": first, "done": sum(s["done"] for s in first), "hidden": bool(mine["welcome_hidden"]) or all(s["done"] for s in first)}
-        return {"practice": req.session["org_name"], "welcome": welcome, "company": {"name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"]},
+        return {"practice": req.session["org_name"], "welcome": welcome, "onboarding": ob, "company": {"name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"]},
                 "requests": [{k: r[k] for k in ("id", "title", "detail", "due", "status", "asked_by", "answer", "answered_at", "documents", "messages")} for r in request_rows(req.db, row["id"])],
                 "uploads": uploads, "dates": pack["timeline"],
                 "approval": {"ready": ready, "given": pack["client_approval"],
@@ -857,6 +1022,7 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         for c in companies:
             c["documents"] = [dict(r) for r in req.db.execute("SELECT name, kind, status, size, sha256 FROM documents WHERE company_id=?", (c["id"],))]
             c["decisions"] = [dict(r) for r in req.db.execute("SELECT step, state, note, by_name, at FROM decisions WHERE company_id=?", (c["id"],))]
+            c["onboarding"] = {k: v for k, v in onboarding_of(req.db, c["id"]).items() if k != "steps"}
         from lib.shell import audit, identity
         req.log("data_exported")
         body = {"practice": req.session["org_name"], "members": identity.members(req.db, org), "clients": companies, "audit": audit.recent(req.db, org, 5000)}
@@ -873,6 +1039,7 @@ if __name__ == "__main__":
     parser.add_argument("--secure-cookies", action="store_true")
     parser.add_argument("--requests-per-minute", type=int)
     parser.add_argument("--email", choices=["off", "outbox", "smtp"], help="override the email setting in product.json")
+    parser.add_argument("--proxy-hops", type=int, default=0, help="how many proxies you run in front of this server (0 when served directly); see deploy/README.md")
     parser.add_argument("--cert", help="certificate file: the server then speaks HTTPS itself")
     parser.add_argument("--key", help="private key file for --cert")
     args = parser.parse_args()
@@ -880,4 +1047,4 @@ if __name__ == "__main__":
     cfg = {**CFG, **({"requests_per_minute": args.requests_per_minute} if args.requests_per_minute else {}),
            **({"email": {**CFG["email"], "backend": args.email}} if args.email else {})}
     print(f"step=serve app=accountant url={'https' if args.cert else 'http'}://{args.host}:{args.port} db={args.db} email={cfg['email']['backend']}", flush=True)
-    make_app(args.db, args.secure_cookies or bool(args.cert), cfg).serve(args.host, args.port, args.cert, args.key)
+    make_app(args.db, args.secure_cookies or bool(args.cert), cfg, args.proxy_hops).serve(args.host, args.port, args.cert, args.key)

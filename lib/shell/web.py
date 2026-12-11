@@ -4,6 +4,7 @@ Sign-in cookie, a second token on every change (so another site cannot act for
 a signed-in user), request limits, size limits, safe headers, and one place
 where errors become messages. A product adds its own routes with app.route().
 """
+import ipaddress
 import collections
 import hmac
 import json
@@ -51,11 +52,12 @@ class Server(ThreadingHTTPServer):
 
 
 class App:
-    def __init__(self, db_path, cfg, schema="", page=None, secure_cookies=False, page_path="/"):
+    def __init__(self, db_path, cfg, schema="", page=None, secure_cookies=False, page_path="/", added=None, proxy_hops=0):
         self.db_path, self.cfg, self.page, self.secure, self.page_path = str(db_path), cfg, page, secure_cookies, page_path
+        self.proxy_hops = max(0, int(proxy_hops or 0))
         self.routes, self.hits, self.lock = [], collections.defaultdict(collections.deque), threading.Lock()
         self.max_body = cfg.get("uploads", {}).get("max_zip_mb", 30) * 1024 * 1024
-        store.migrate(self.db_path, schema)
+        self.new_columns = store.migrate(self.db_path, schema, added)
         _identity_routes(self)
 
     def route(self, method, pattern, auth=True, owner=False, client=False, operator=False, form=False):
@@ -65,10 +67,28 @@ class App:
             return fn
         return add
 
+    def visitor(self, peer, headers):
+        """The address limits are counted against. Directly served, that is the connection's own address.
+        Behind proxies you run, each one adds the address it saw to the end of X-Forwarded-For, so with N proxies the visitor is the
+        Nth entry from the end. Anything further left was typed by the visitor and is ignored. Set N too high and visitors can pick
+        their own address; too low and all visitors share the proxy's."""
+        if not self.proxy_hops:
+            return peer
+        chain = [part.strip() for part in ",".join(headers.get_all("X-Forwarded-For") or []).split(",") if part.strip()]
+        if len(chain) < self.proxy_hops:
+            return peer
+        try:
+            return str(ipaddress.ip_address(chain[-self.proxy_hops]))
+        except ValueError:
+            return peer
+
     def limited(self, ip):
         limit = self.cfg.get("requests_per_minute", 1200)
         now = time.time()
         with self.lock:
+            if len(self.hits) > 20000:                   # forget addresses with nothing in the last minute
+                for key in [k for k, v in self.hits.items() if not v or v[-1] < now - 60]:
+                    del self.hits[key]
             q = self.hits[ip]
             while q and q[0] < now - 60:
                 q.popleft()
@@ -166,7 +186,7 @@ class App:
                     self.close_connection = True
                 else:
                     body = self.rfile.read(length) if length else b""
-                    status, headers, data = app.handle(self.command, self.path, self.headers, body, self.client_address[0])
+                    status, headers, data = app.handle(self.command, self.path, self.headers, body, app.visitor(self.client_address[0], self.headers))
                 try:
                     self.send_response(status)
                     for key, value in headers.items():

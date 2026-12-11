@@ -33,6 +33,7 @@ CODE = pathlib.Path(os.environ.get("YEP_CODE_DIR", "/srv"))               # insi
 VOLUME_DIR = pathlib.Path(os.environ.get("YEP_VOLUME_DIR", "/data"))      # the volume: holds the copies
 LIVE_DIR = pathlib.Path(os.environ.get("YEP_LIVE_DIR", "/tmp/year-end-pack"))   # container disk: holds the live database
 PARTS = ["lib", "apps", "catalog", "products", "scripts"]                 # what the server reads at run time
+PROXY_HOPS = os.environ.get("YEP_PROXY_HOPS", "0")                        # how many proxies Modal puts in front is not known to this file's author; see deploy/README.md
 REGION = os.environ.get("YEP_MODAL_REGION")                               # for example "uk"; Modal charges more for a pinned region
 
 app = modal.App(APP_NAME)
@@ -114,7 +115,7 @@ class Web:
     def serve(self):
         # --secure-cookies because Modal's address is HTTPS. Email stays as set in products/ai-accountant/product.json (off).
         self.proc = subprocess.Popen(["python3", str(CODE / "apps" / "accountant" / "server.py"), "--host", "0.0.0.0", "--port", str(PORT),
-                                      "--db", str(self.live), "--secure-cookies"])
+                                      "--db", str(self.live), "--secure-cookies", "--proxy-hops", PROXY_HOPS])
 
     @modal.exit()
     def save(self):

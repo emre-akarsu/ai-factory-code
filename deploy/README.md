@@ -22,8 +22,14 @@ modal deploy deploy/modal_app.py
 - The live database is on the container's disk and is copied to a Modal volume every 30 seconds while it changes, and when the container stops. A container that dies without warning loses up to 30 seconds. Use it for invented data only.
 - One container at most. Stop the app (`modal app stop year-end-pack-demo`) before deploying a new version, or two containers can overwrite each other's copy.
 - Set `YEP_MODAL_REGION=uk` when deploying to keep containers in the UK. Modal's region page lists `uk` and says a pinned region costs more; it does not say where volume data is kept.
-- Behind Modal, or behind the proxy in `compose.yaml`, the server sees the proxy's address for every visitor. The per-address limits (requests per minute, five contact-form messages per fifteen minutes) are then shared by all visitors. Sign-in lockout is per email address and is not affected.
+- How many proxies Modal puts in front of a container was not established, so `YEP_PROXY_HOPS` defaults to 0 and all visitors share the per-address limits (requests per minute, five contact-form messages per fifteen minutes). Sign-in lockout is per email address and is not affected. See "Behind a proxy" below before changing it.
 - Email is off, so no password reset by email. The first idle visit takes a few seconds while a container starts.
+
+## Behind a proxy
+
+The server counts its per-address limits against whoever connects to it. Behind a proxy that is the proxy, for every visitor. `--proxy-hops N` tells the server that N proxies you run sit in front; it then reads the visitor's address from the Nth entry from the end of `X-Forwarded-For`. `compose.yaml` sets 1 for Caddy. Tested over the wire with a made-up header, not with Caddy itself.
+
+Set it too high and a visitor can choose their own address and dodge the limits. Set it too low and everyone shares one allowance. If you are unsure, leave it at 0.
 
 ## Before the first real practice
 

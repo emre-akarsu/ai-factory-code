@@ -74,6 +74,7 @@ python3 apps/accountant/server.py                 # website at http://127.0.0.1:
 python3 apps/accountant/server.py --host 0.0.0.0  # open it from a phone on the same network
 python3 scripts/make_company.py --out /tmp/harbour-lane   # the sample company's 340 files, as folders and one zip
 python3 scripts/test_all.py                        # every check, in parallel
+python3 scripts/demo_practice.py --out /tmp/demo   # one invented practice, its team and a client, through every function; writes screenshots, a film and route coverage
 ```
 
 - `lib/shell/` is the product shell: accounts, sign-in, practices, roles, invites, safe uploads, audit trail, limits. A product switches it on under `shell` in its `product.json`. Its cases are in `goals/product-shell/`.

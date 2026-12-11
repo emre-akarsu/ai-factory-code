@@ -18,7 +18,8 @@
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--font-body);display:flex;flex-direction:column}
 h1,h2,h3{margin:0;font-weight:600;text-wrap:balance}
-h1{font-size:19px}h2{font-size:17px}h3{font-size:16px}
+h1{font-size:19px}h2{font-size:17px}h3{font-size:16px}h4{margin:8px 0 0;font-size:15px;font-weight:600}
+.letter{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;background:var(--surface)}
 p{margin:0}
 button,input,textarea{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
@@ -286,6 +287,30 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <button type="button" data-checks="ask" aria-pressed="false">To ask</button>
     </div>
   </div>
+  <div class="card" id="ob-card">
+    <div class="row between"><h3>Onboarding</h3><span class="pill plain" id="ob-count"></span></div>
+    <p class="small muted">A record of what has been done. This app does not check anyone's identity or contact HMRC: record here what you did elsewhere.</p>
+    <ul class="list" id="ob-steps"></ul>
+    <h4>Company details</h4>
+    <dl class="kv stack" id="ob-details"></dl>
+    <h4>Engagement letter</h4>
+    <p class="small" id="ob-letter-state"></p>
+    <div class="field"><label for="ob-letter">The letter this client is asked to accept</label><textarea id="ob-letter" maxlength="20000"></textarea></div>
+    <p class="err" id="ob-letter-err" role="alert" hidden></p>
+    <button class="btn wide" id="b-ob-letter" type="button">Send the letter to the client</button>
+    <a class="btn wide" id="ob-letter-copy" href="#checks" hidden>Download a copy of the letter</a>
+    <h4>Identity check</h4>
+    <p class="small" id="ob-id-state"></p>
+    <div class="field"><label for="ob-id-method">How identity was checked</label><input id="ob-id-method" maxlength="160" autocomplete="off"></div>
+    <div class="field"><label for="ob-id-risk">Risk level</label><select id="ob-id-risk"><option value="">Choose</option><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select></div>
+    <div class="field"><label for="ob-id-note">Note (optional)</label><input id="ob-id-note" maxlength="400" autocomplete="off"></div>
+    <p class="err" id="ob-id-err" role="alert" hidden></p>
+    <button class="btn wide" id="b-ob-id" type="button">Record the identity check</button>
+    <h4>HMRC and the previous accountant</h4>
+    <div class="field"><label for="ob-auth">HMRC agent authorisation (64-8)</label><select id="ob-auth"><option value="not_started">Not started</option><option value="requested">Requested</option><option value="received">Received</option><option value="not_needed">Not needed</option></select></div>
+    <div class="field"><label for="ob-clear">Clearance letter from the previous accountant</label><select id="ob-clear"><option value="not_started">Not started</option><option value="requested">Requested</option><option value="received">Received</option><option value="not_needed">Not needed</option></select></div>
+    <button class="btn wide" id="b-ob-progress" type="button">Save where these stand</button>
+  </div>
   <div class="card" id="client-card">
     <div class="row between"><h3>Ask the client</h3><span class="pill plain" id="cl-count"></span></div>
     <div class="field"><label for="rq-template">A ready-made checklist</label><select id="rq-template"></select></div>
@@ -387,6 +412,8 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <label class="btn" for="po-file">Choose files</label>
     <p class="small" id="po-progress" role="status" aria-live="polite"></p>
   </div>
+  <div id="po-details"></div>
+  <div id="po-letter"></div>
   <div id="po-approve"></div>
   <div id="po-requests" class="view"></div>
   <div class="card"><h3>What you have sent</h3><ul class="list" id="po-uploads"></ul></div>
@@ -431,6 +458,8 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <button class="btn wide" id="b-practice" type="button">Save the name</button>
     <div class="field"><label for="pr-welcome">A welcome note your clients see on their first visits (optional)</label><textarea id="pr-welcome" maxlength="600"></textarea></div>
     <button class="btn wide" id="b-welcome" type="button">Save the welcome note</button>
+    <div class="field"><label for="pr-letter">Your standard engagement letter, offered when you onboard a client (optional)</label><textarea id="pr-letter" maxlength="20000"></textarea></div>
+    <button class="btn wide" id="b-letter" type="button">Save the standard letter</button>
   </div>
   <div class="card" id="support-card">
     <h3>Help and support</h3>
@@ -511,7 +540,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 <script nonce="__NONCE__">
 "use strict";
 const DEMO = /*DEMO*/null;
-const S = { portal: null, me: null, companies: [], limit: 0, cid: null, pack: null, docs: [], docFilter: "attention", docShown: 40, checkFilter: "all", open: null, asking: null };
+const S = { answers: {}, portal: null, me: null, companies: [], limit: 0, cid: null, pack: null, docs: [], docFilter: "attention", docShown: 40, checkFilter: "all", open: null, asking: null };
 const $ = (id) => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
@@ -685,8 +714,8 @@ $("f-signup").addEventListener("submit", async (ev) => {
     $("su-password").value = ""; await afterSignIn();
   } catch (e) { fail("su-err", e); }
 });
-async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; if (S.me.verified === false) { location.hash = "#verify"; route(); return; } if (S.me.role === "client") { location.hash = "#portal"; route(); return; } await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
-$("b-signout").addEventListener("click", async () => { try { await api("POST", "/api/signout"); } catch (e) { /* signed out either way */ } if (!DEMO) { S.me = null; S.companies = []; S.cid = null; S.pack = null; location.hash = "#signin"; route(); } else flash("This is a read-only demo."); });
+async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; S.draft = null; S.editDetails = false; S.answers = {}; if (S.me.verified === false) { location.hash = "#verify"; route(); return; } if (S.me.role === "client") { location.hash = "#portal"; route(); return; } await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
+$("b-signout").addEventListener("click", async () => { try { await api("POST", "/api/signout"); } catch (e) { /* signed out either way */ } if (!DEMO) { S.me = null; S.companies = []; S.cid = null; S.pack = null; S.draft = null; S.editDetails = false; S.answers = {}; location.hash = "#signin"; route(); } else flash("This is a read-only demo."); });
 
 $("f-verify").addEventListener("submit", async (ev) => {
   ev.preventDefault(); fail("v-err");
@@ -718,6 +747,7 @@ async function loadClients(quiet) {
     h("div", { class: "row between" }, h("h3", null, c.name), c.id === S.cid ? h("span", { class: "pill plain" }, "Open") : null),
     h("p", { class: "small muted" }, day(c.period_from) + " to " + day(c.period_to)),
     h("p", { class: "small" }, c.accepted + " documents in the books" + (c.attention ? ", " + c.attention + " need attention" : "")),
+    h("p", { class: "small muted" }, "Onboarding: " + c.onboarding.done + " of " + c.onboarding.of + " steps done"),
     h("div", { class: "row" },
       h("button", { class: "btn primary", type: "button", onclick: () => { choose(c.id); location.hash = c.accepted ? "#report" : "#upload"; } }, c.accepted ? "Open report" : "Upload documents"),
       c.accepted ? h("button", { class: "btn", type: "button", onclick: () => { choose(c.id); location.hash = "#upload"; } }, "Documents") : null,
@@ -1005,7 +1035,7 @@ async function loadMembership() {
   const pill = $("mb-plan"); pill.className = "pill " + (m.ended ? "bad" : "plain"); pill.textContent = m.plan_name;
   $("mb-status").textContent = m.ended ? "The free trial has ended. Everything is still here to read and export, but nothing can be added."
     : m.days_left !== null ? m.days_left + (m.days_left === 1 ? " day" : " days") + " of the free trial left." : "Your practice is on the " + m.plan_name + " plan.";
-  $("pr-welcome").value = m.welcome_note;
+  $("pr-welcome").value = m.welcome_note; $("pr-letter").value = m.letter_template;
   const used = m.usage.clients, cap = m.limits.clients;
   fill($("mb-bar"), h("span", { style: "flex:" + Math.min(used, cap) + ";background:var(--accent)" }), h("span", { style: "flex:" + Math.max(0, cap - used) }));
   $("mb-bar").setAttribute("aria-label", used + " of " + cap + " clients used");
@@ -1018,6 +1048,7 @@ async function loadMembership() {
   $("b-plan").hidden = !can; $("mb-note-field").hidden = !can;
 }
 $("b-plan").addEventListener("click", async () => { fail("mb-err"); try { await api("POST", "/api/membership/request", { plan: "practice", note: $("mb-note").value }); $("mb-note").value = ""; await loadMembership(); flash("Request sent. We will be in touch.", true); } catch (e) { fail("mb-err", e); } });
+$("b-letter").addEventListener("click", async () => { fail("pr-err"); try { await api("POST", "/api/practice/letter", { text: $("pr-letter").value }); flash("Standard letter saved.", true); } catch (e) { fail("pr-err", e); } });
 $("b-welcome").addEventListener("click", async () => { fail("pr-err"); try { await api("POST", "/api/practice/welcome", { note: $("pr-welcome").value }); flash("Welcome note saved.", true); } catch (e) { fail("pr-err", e); } });
 $("b-practice").addEventListener("click", async () => { fail("pr-err"); try { const out = await api("POST", "/api/practice", { name: $("pr-name").value }); S.me.practice = out.practice; header(); flash("Name saved.", true); } catch (e) { fail("pr-err", e); } });
 async function loadSupport() {
@@ -1054,8 +1085,30 @@ async function loadOperator() {
 
 /* ---- the practice asking its client ---- */
 const RQ = { open: ["warn", "Waiting for the client"], answered: ["ok", "Answered"], closed: ["plain", "Closed"] };
+const when = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+async function loadClientOnboarding() {
+  const o = await api("GET", "/api/companies/" + S.cid + "/onboarding"), L = o.letter, c = o.id_check;
+  $("ob-count").textContent = o.done + " of " + o.of + " done";
+  fill($("ob-steps"), o.steps.map((x) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, x.title), h("span", { class: "pill " + (x.done ? "ok" : "plain") }, x.done ? "Done" : x.who === "client" ? "With client" : "To do")))));
+  fill($("ob-details"), o.details ? o.form.filter((f) => o.details[f.id]).map((f) => h("div", null, h("dt", null, f.label), h("dd", null, o.details[f.id])))
+    : h("div", null, h("dt", null, "Not given yet. The client is asked on their home screen.")));
+  $("ob-letter-state").textContent = !L ? "Not sent yet." : L.accepted ? "Accepted by " + L.accepted.name + " on " + when(L.accepted.at) + "."
+    : (L.changed_since_accepted ? "Changed since the client accepted it, so they are asked again. " : "") + "Sent by " + L.issued_by + " on " + when(L.issued_at) + ". Waiting for the client.";
+  if (document.activeElement !== $("ob-letter")) $("ob-letter").value = L ? L.text : o.letter_template;
+  const copy = $("ob-letter-copy"); copy.hidden = !L; copy.href = "/api/companies/" + S.cid + "/onboarding/letter.txt"; copy.setAttribute("download", "engagement-letter.txt");
+  $("ob-id-state").textContent = c ? "Recorded by " + c.by + " on " + when(c.at) + ": " + c.method + ". Risk " + c.risk + "." + (c.note ? " " + c.note : "") : "Nothing recorded yet.";
+  $("ob-auth").value = o.authorisation.state; $("ob-clear").value = o.clearance.state;
+}
+$("b-ob-letter").addEventListener("click", async () => { fail("ob-letter-err"); try { const out = await api("POST", "/api/companies/" + S.cid + "/onboarding/letter", { text: $("ob-letter").value }); await loadClientOnboarding(); flash(out.changed ? "Letter sent to the client." : "That is the letter they already have.", true); } catch (e) { fail("ob-letter-err", e); } });
+$("b-ob-id").addEventListener("click", async () => {
+  fail("ob-id-err");
+  try { await api("POST", "/api/companies/" + S.cid + "/onboarding/record", { id_check: { method: $("ob-id-method").value, risk: $("ob-id-risk").value, note: $("ob-id-note").value } });
+    $("ob-id-method").value = ""; $("ob-id-risk").value = ""; $("ob-id-note").value = ""; await loadClientOnboarding(); flash("Identity check recorded.", true); } catch (e) { fail("ob-id-err", e); }
+});
+$("b-ob-progress").addEventListener("click", async () => { try { await api("POST", "/api/companies/" + S.cid + "/onboarding/record", { authorisation: { state: $("ob-auth").value }, clearance: { state: $("ob-clear").value } }); await loadClientOnboarding(); flash("Saved.", true); } catch (e) { flash(e.message); } });
 async function loadRequests() {
-  $("client-card").hidden = !!DEMO; if (DEMO) return;
+  $("client-card").hidden = !!DEMO; $("ob-card").hidden = !!DEMO; if (DEMO) return;
+  await loadClientOnboarding();
   const out = await api("GET", "/api/companies/" + S.cid + "/requests");
   fill($("cl-people"), out.clients.map((c) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, c.name), h("span", { class: "pill " + (c.two_step ? "ok" : "plain") }, c.two_step ? "Two-step on" : "Signed up")),
     h("span", { class: "small muted" }, c.email + ", joined " + new Date(c.joined * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })),
@@ -1105,7 +1158,7 @@ function drawPortal() {
   $("po-sub").textContent = p.practice + " is preparing the accounts for " + p.company.name + ", year to " + day(p.company.period_to) + ".";
   $("po-open").textContent = open.length; $("po-sent").textContent = p.uploads.length; $("tab-portal").textContent = open.length || "";
   fill($("po-requests"), p.requests.length ? p.requests.map((r) => {
-    const err = h("p", { class: "err", role: "alert", hidden: true }), note = h("textarea", { id: "an-" + r.id, maxlength: 2000 });
+    const err = h("p", { class: "err", role: "alert", hidden: true }), note = h("textarea", { id: "an-" + r.id, maxlength: 2000, oninput: (ev) => { S.answers[r.id] = ev.target.value; } }, S.answers[r.id] || "");
     const attach = h("input", { class: "sr", id: "af-" + r.id, type: "file", accept: ".pdf,.png,.jpg,.jpeg,.xml,.csv", onchange: async (ev) => { const f = ev.target.files[0]; if (!f) return; try { await sendFiles([f], { "X-Request": String(r.id) }); } catch (e) { err.textContent = e.message; err.hidden = false; } } });
     return h("div", { class: "card", id: "req-" + r.id },
       h("div", { class: "row between" }, h("h3", null, r.title), h("span", { class: "pill " + (r.status === "open" ? "warn" : r.status === "answered" ? "ok" : "plain") }, r.status === "open" ? "To do" : r.status === "answered" ? "Sent" : "Done")),
@@ -1114,7 +1167,7 @@ function drawPortal() {
       r.documents.length ? h("p", { class: "small" }, "Attached: " + r.documents.join(", ")) : null,
       thread(r.messages, "client"),
       r.status === "open" ? [h("div", { class: "field" }, h("label", { for: "an-" + r.id }, "Your answer"), note), attach, h("label", { class: "btn", for: "af-" + r.id }, "Attach a document"), err,
-        h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/requests/" + r.id + "/answer", { text: note.value }); await loadPortal(); flash("Sent to your accountant.", true); } catch (e) { err.textContent = e.message; err.hidden = false; } } }, "Send answer")]
+        h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/requests/" + r.id + "/answer", { text: note.value }); delete S.answers[r.id]; await loadPortal(); flash("Sent to your accountant.", true); } catch (e) { err.textContent = e.message; err.hidden = false; } } }, "Send answer")]
         : null);
   }) : h("div", { class: "card" }, h("h3", null, "Nothing is waiting for you"), h("p", { class: "small muted" }, "Your accountant will ask here if they need anything.")));
   const w = p.welcome, installed = matchMedia("(display-mode: standalone)").matches;
@@ -1126,6 +1179,31 @@ function drawPortal() {
     h("ul", { class: "list" }, w.steps.map((x) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, x.title), h("span", { class: "pill " + (x.done ? "ok" : "plain") }, x.done ? "Done" : "To do")), x.done ? null : h("span", { class: "small muted" }, x.detail)))),
     installed ? null : h("p", { class: "small muted" }, "On a phone you can keep this on your home screen: open the browser menu and choose Add to Home Screen."),
     h("button", { class: "btn wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/welcome/hide"); $("po-welcome").hidden = true; } catch (e) { flash(e.message); } } }, "Hide this"));
+  const ob = p.onboarding, L = ob.letter, complete = ob.details && !ob.missing.length;
+  if (!S.draft) S.draft = { ...(ob.details || {}) };
+  const control = (f) => f.choices ? h("select", { id: "od-" + f.id, onchange: (ev) => { S.draft[f.id] = ev.target.value; } }, h("option", { value: "" }, "Choose"), f.choices.map((c) => h("option", { value: c, selected: S.draft[f.id] === c }, c)))
+    : f.long ? h("textarea", { id: "od-" + f.id, maxlength: 500, oninput: (ev) => { S.draft[f.id] = ev.target.value; } }, S.draft[f.id] || "")
+    : h("input", { id: "od-" + f.id, maxlength: 500, autocomplete: "off", value: S.draft[f.id] || "", oninput: (ev) => { S.draft[f.id] = ev.target.value; } });
+  fill($("po-details"), complete && !S.editDetails
+    ? h("div", { class: "card" }, h("div", { class: "row between" }, h("h3", null, "About your company"), h("span", { class: "pill ok" }, "Sent")),
+        h("p", { class: "small muted" }, "Your accountant has these details. Change them if something is different."),
+        h("button", { class: "btn wide", type: "button", onclick: () => { S.editDetails = true; drawPortal(); } }, "Change the details"))
+    : h("div", { class: "card" }, h("div", { class: "row between" }, h("h3", null, "About your company"), h("span", { class: "pill warn" }, "To do")),
+        h("p", { class: "small muted" }, "Your accountant needs these before starting. Do not put tax references, National Insurance numbers or bank account numbers here."),
+        ob.form.map((f) => h("div", { class: "field" }, h("label", { for: "od-" + f.id }, f.label + (f.required ? "" : " (optional)")), control(f), f.hint ? h("span", { class: "small muted" }, f.hint) : null)),
+        h("p", { class: "err", id: "od-err", role: "alert", hidden: true }),
+        h("button", { class: "btn primary wide", type: "button", onclick: async () => { fail("od-err"); try { await api("POST", "/api/portal/details", { values: S.draft }); S.editDetails = false; S.draft = null; await loadPortal(); flash("Sent to your accountant.", true); } catch (e) { fail("od-err", e); } } }, "Send to your accountant")));
+  fill($("po-letter"), !L ? null : h("div", { class: "card" },
+    h("div", { class: "row between" }, h("h3", null, "Engagement letter"), h("span", { class: "pill " + (L.accepted ? "ok" : "warn") }, L.accepted ? "Accepted" : "To do")),
+    h("p", { class: "small muted" }, "From " + p.practice + ", sent on " + when(L.issued_at) + ". It sets out what they will do for " + p.company.name + " and on what terms."),
+    h("div", { class: "letter", tabindex: "0", role: "group", "aria-label": "The engagement letter" }, L.text),
+    L.accepted ? [h("p", { class: "small" }, "Accepted by " + L.accepted.name + " on " + when(L.accepted.at) + "."), h("a", { class: "btn wide", href: "/api/portal/letter.txt", download: "engagement-letter.txt" }, "Download a copy")]
+      : [L.changed_since_accepted ? h("p", { class: "small" }, "The letter changed after you accepted it. Please read it again.") : null,
+        h("p", { class: "small muted" }, "Accepting records your name and the time against this exact text. Ask your accountant about anything you do not agree with before accepting."),
+        h("div", { class: "check" }, h("input", { id: "el-agree", type: "checkbox" }), h("label", { for: "el-agree" }, "I have read this letter and accept it")),
+        h("div", { class: "field" }, h("label", { for: "el-name" }, "Type your full name"), h("input", { id: "el-name", autocomplete: "name" })),
+        h("p", { class: "err", id: "el-err", role: "alert", hidden: true }),
+        h("button", { class: "btn primary wide", type: "button", onclick: async () => { fail("el-err"); try { await api("POST", "/api/portal/letter/accept", { name: $("el-name").value, agree: $("el-agree").checked, letter: L.id }); await loadPortal(); flash("Thank you. Your acceptance is recorded.", true); } catch (e) { fail("el-err", e); } } }, "Accept the letter")]));
   const a = p.approval, done = a.given && !a.stale;
   fill($("po-approve"), !a.ready ? null : h("div", { class: "card" },
     h("div", { class: "row between" }, h("h3", null, "Approve your accounts"), h("span", { class: "pill " + (done ? "ok" : "warn") }, done ? "Approved" : "Waiting for you")),
@@ -1151,6 +1229,7 @@ for (const id of ["po-photo", "po-file"]) $(id).addEventListener("change", async
 
 /* ---- one request, opened by a link with no sign-in ---- */
 async function loadLink(token) {
+  const kept = { name: $("lk-name") ? $("lk-name").value : "", text: $("lk-text") ? $("lk-text").value : "" };       // attaching a document redraws this screen: keep what was typed
   const base = "/api/link/" + token, out = await api("GET", base), r = out.request;
   brand(out.accent);
   $("title").textContent = out.practice; $("sub").textContent = out.company;
@@ -1162,11 +1241,11 @@ async function loadLink(token) {
     h("p", { class: "small muted" }, "Asked by " + r.asked_by + " at " + out.practice + (r.due ? ". Wanted by " + day(r.due) : "") + "."),
     r.documents.length ? h("p", { class: "small" }, "Attached: " + r.documents.join(", ")) : null,
     thread(r.messages, "client"),
-    h("div", { class: "field" }, h("label", { for: "lk-name" }, "Your name"), h("input", { id: "lk-name", autocomplete: "name" })),
-    h("div", { class: "field" }, h("label", { for: "lk-text" }, "Your answer"), h("textarea", { id: "lk-text", maxlength: 2000 })),
+    h("div", { class: "field" }, h("label", { for: "lk-name" }, "Your name"), h("input", { id: "lk-name", autocomplete: "name", value: kept.name })),
+    h("div", { class: "field" }, h("label", { for: "lk-text" }, "Your answer"), h("textarea", { id: "lk-text", maxlength: 2000 }, kept.text)),
     h("input", { class: "sr", id: "lk-file", type: "file", accept: ".pdf,.png,.jpg,.jpeg,.xml,.csv", onchange: async (ev) => { const f = ev.target.files[0]; if (!f) return; status.textContent = "Sending the document"; try { const res = await api("POST", base + "/documents", null, f); const bad = res.results.filter((x) => x.status === "Could not be used"); await loadLink(token); if (bad.length) flash(bad[0].why[0] || "That file could not be used."); } catch (e) { oops(e); } } }),
     h("label", { class: "btn", for: "lk-file" }, "Attach a document"), err, status,
-    h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", base + "/answer", { name: $("lk-name").value, text: $("lk-text").value }); await loadLink(token); flash("Sent to your accountant. Thank you.", true, true); } catch (e) { oops(e); } } }, "Send answer"),
+    h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", base + "/answer", { name: $("lk-name").value, text: $("lk-text").value }); $("lk-text").value = ""; await loadLink(token); flash("Sent to your accountant. Thank you.", true, true); } catch (e) { oops(e); } } }, "Send answer"),
     h("p", { class: "small muted" }, "This link opens this one question only. It stops working after seven days or when your accountant closes the question.")));
 }
 

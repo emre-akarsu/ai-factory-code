@@ -29,6 +29,9 @@ A practice's client can send documents, answer the practice's questions and appr
 - Open source only. No outside messaging, app store or e-signature service.
 - A client reaches nothing but their own company, enforced by the server.
 
+- The client fills in a short company-details form, reads the practice's engagement letter and accepts it by typing their name; the exact text, the name and the time are recorded, and a changed letter asks again.
+- The practice keeps an onboarding record per client: details, letter, identity check (recorded, not performed), HMRC authorisation and clearance, shown as a count on the client list.
+
 ## Kill criterion
 
 Proposed, owner to confirm: if fewer than half of the pilot practices' clients sign in within two weeks of being invited, the portal is the wrong channel and capture by email is built instead.
