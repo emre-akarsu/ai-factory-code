@@ -65,21 +65,25 @@ python3 scripts/run_code_cases.py                                   # the code f
 python3 scripts/run_tools_baseline.py --goal-dir goals/ai-accountant-e2e   # which cases code alone solves
 ```
 
-## The accountant's mobile app
+## The accountant product
 
-A single-page app for a phone. A reviewer opens each prepared step of a year-end pack, checks the figures and approves it or raises a query. Three views: Pack, Evidence and Limits.
+Sign in, add a client company, upload its documents, read the checks, review and approve the year-end pack, download the report.
 
 ```bash
-python3 apps/accountant/build.py            # writes apps/accountant/dist/index.html, one self-contained page
-python3 apps/accountant/server.py           # http://127.0.0.1:8200, add --host 0.0.0.0 to open it from a phone
-python3 scripts/test_all.py                 # every check at once, in parallel
+python3 apps/accountant/server.py                 # http://127.0.0.1:8300
+python3 apps/accountant/server.py --host 0.0.0.0  # open it from a phone on the same network
+python3 scripts/make_company.py --out /tmp/harbour-lane   # the sample company's 340 files, as folders and one zip
+python3 scripts/test_all.py                        # every check, in parallel
 ```
 
-- Every figure is computed by `lib/accounting.py` at build or request time. The page calculates nothing.
-- 16 of the 18 steps are prepared by code. Two need a model and are shown as waiting.
-- The Evidence view runs found data through the same tools: GOV.UK worked examples, public Companies House records and sample filed accounts. Sources and licences are in `goals/ai-accountant-e2e/DATA.md`.
-- Approvals and queries are kept in the browser only. Nothing is filed and no client is contacted.
-- UI rules (tap target size, font floor, contrast, no sideways scroll, labelled controls, described charts) are in `catalog/uiux.json` and checked by `scripts/check_ui.py` in a phone-sized Chrome window. The browser checks need Playwright and Chrome.
+- `lib/shell/` is the product shell: accounts, sign-in, practices, roles, invites, safe uploads, audit trail, limits. A product switches it on under `shell` in its `product.json`. Its cases are in `goals/product-shell/`.
+- `lib/books.py` turns documents into the pack with fixed rules and the tools in `lib/accounting.py`. No model is called.
+- It reads invoices and bills as UBL XML, and bank statements, a payroll summary and opening balances as CSV. It does not read PDFs or photos.
+- Companies registered for VAT are refused.
+- `apps/accountant/build_demo.py` builds a read-only demo page with the sample company built in.
+- `apps/pack-review/` is the earlier page that shows the eval cases and the found-data comparisons.
+
+Not ready for real clients: it is not hosted, has no HTTPS of its own, no email (so no address check and no password reset), no second sign-in factor and no payments; the sign-in code is home-made and unreviewed; the rules have not been checked by a qualified accountant.
 
 ## Run the T1 spike
 

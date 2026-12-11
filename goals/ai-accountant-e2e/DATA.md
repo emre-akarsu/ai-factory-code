@@ -23,6 +23,28 @@ Stages T0 and T1 must be testable on rungs 1 to 3. Nothing before T2 may depend 
 | d6 | Worked examples and rules on GOV.UK: VAT registration, Marginal Relief limits, director's loans | 1 | Open Government Licence v3.0 | None | Found cases 001 to 003 and 007, with the official answer |
 | d7 | Public Companies House records of three real companies: next accounts date and due date | 1 | Public register; Companies House sets no rules on how register information is used | None: company-level dates only | Found cases 004 to 006, with the official due date |
 | d8 | Five sample accounts in inline XBRL from the open-source ixbrl-parse test set, copied to data/found | 1 | MIT | None: the company names are made up by that project | Found cases 008 to 012: does a filed balance sheet add up |
+| d9 | 17 example invoices in UBL from the EN 16931 validation artefacts (github.com/ConnectingEurope/eInvoicing-EN16931, commit b17b269), copied to data/found/en16931 | 1 | EUPL 1.2, licence file alongside. It is a copyleft licence: check before shipping these files inside a product | None seen: example companies | The invoice reader: does each document add up by its own totals |
+| d10 | 28 example invoices in UBL from the ZUGFeRD corpus (github.com/ZUGFeRD/corpus, commit 02d4b56), copied to data/found/zugferd-ubl | 1 | Apache 2.0, licence file alongside | None seen: example companies | The invoice reader, as d9 |
+| d11 | One invented company's year: 340 files from scripts/make_company.py (144 sales invoices, 176 bills, 12 bank statements with 366 lines, payroll, opening balances, 7 problem files), shaped on the UBL format of d9 and d10 and on UK bank CSV layouts | 3 | Own | None: every name is invented | The documents-to-pack engine, the app's sample data, the end-to-end tests |
+
+## Looked at on 11 December 2026 and not used
+
+Free accounting data in public repositories is almost all invoices in e-invoicing formats, mostly European and in euros. No public repository held a UK small company's ledger, bank feed and invoices together, so volume comes from d11.
+
+| Source | What it holds | Why not used |
+|---|---|---|
+| hledger examples (GPL 3) | Bank CSV samples and import rules for many banks, including Monzo | GPL; used only to shape the mocked bank statements |
+| GnuCash account templates, en_GB (GPL) | UK charts of accounts, including a UK VAT one | GPL; read for account names only |
+| beancount examples (GPL 2), ERPNext demo data (GPL 3), ofxtools test files (GPL) | Example ledgers, demo customers, OFX statements | GPL, and not UK |
+| Peppol BIS Billing 3 examples | 11 UBL invoices | No licence file in the part fetched |
+| invoice2data test outputs (MIT) | Expected fields for PDF invoices | The PDFs themselves were not fetched; PDF reading is out of scope so far |
+| Sets a web search turned up on Mendeley Data, Zenodo, Hugging Face and one UK research archive | Invoice images, generated invoices, synthetic bank statements, UK cloud accounting records | Not reachable from the build workspace, and no licence was checked. The UK archive is described as research-only access. Leads, not sources |
+
+## What the found invoices changed
+
+- One real example invoice carries an attachment and is 3.3 MB. The upload limit was 2 MB and refused it. The limit is now 5 MB.
+- All 45 are in euros or Nordic currencies, so the product holds every one back as foreign currency. That path is tested on real files.
+- 44 add up by their own totals. The one that does not is named by its publisher as not validating.
 
 ## What the research changed
 
@@ -32,6 +54,9 @@ Stages T0 and T1 must be testable on rungs 1 to 3. Nothing before T2 may depend 
 - **HMRC sandbox excludes XML APIs.** It fits the fallback slice (MTD). Whether it covers anything the default slice needs is open.
 
 ## Open points before T2
+
+- [ ] Real invoices arrive as PDFs and photos far more often than as UBL. Nothing here reads them. This is the first place a model is needed
+- [ ] Decide whether EUPL-licensed example files may stay in the repo once it has a licence of its own
 
 - [ ] Written answer from Xero: may API data be sent to a model at inference, and does a self-hosted model change the answer?
 - [ ] Whether a practice's own export from Xero (not through our app) falls outside the developer terms

@@ -1,0 +1,108 @@
+{
+ "schema": 1,
+ "note": "Keyword rules, read as regular expressions against the supplier and line names in lower case. First match wins. A document no rule matches goes to the accountant as a query. Real descriptions are messier than these.",
+ "bill_rules": [
+  {
+   "match": "client dinner|client lunch|entertain",
+   "account": "Client entertaining"
+  },
+  {
+   "match": "\\brent\\b",
+   "account": "Rent"
+  },
+  {
+   "match": "electric|\\bgas\\b|energy",
+   "account": "Light and heat"
+  },
+  {
+   "match": "insurance",
+   "account": "Insurance"
+  },
+  {
+   "match": "software|subscription|hosting|licence",
+   "account": "Software and subscriptions"
+  },
+  {
+   "match": "mobile|broadband|phone",
+   "account": "Telephone and internet"
+  },
+  {
+   "match": "rail|train|taxi|hotel|flight|mileage",
+   "account": "Travel"
+  },
+  {
+   "match": "freelance|subcontract|illustration|copywriting|photography",
+   "account": "Direct costs"
+  },
+  {
+   "match": "laptop|monitor|camera|computer",
+   "account": "Equipment cost",
+   "capital": true
+  },
+  {
+   "match": "paper|toner|stationery|cable|postage|office",
+   "account": "Office costs"
+  },
+  {
+   "match": "accountan",
+   "account": "Accountancy"
+  }
+ ],
+ "bank_rules": [
+  {
+   "match": "account fee|bank charge",
+   "account": "Bank charges"
+  },
+  {
+   "match": "salary",
+   "account": "Net wages control"
+  },
+  {
+   "match": "hmrc paye",
+   "account": "PAYE and NI"
+  },
+  {
+   "match": "hmrc corporation tax|hmrc ct",
+   "account": "Corporation tax liability"
+  },
+  {
+   "match": "transfer to director|drawings",
+   "account": "Director's loan account"
+  },
+  {
+   "match": "supermarket|holiday|gym|streaming",
+   "account": "Director's loan account",
+   "query": "personal_spend"
+  },
+  {
+   "match": "dividend",
+   "account": "Dividends"
+  },
+  {
+   "match": "deposit",
+   "account": "Deferred income"
+  }
+ ],
+ "account_types": {
+  "Equipment cost": "fixed",
+  "Equipment depreciation": "fixed",
+  "Trade debtors": "current",
+  "Accrued income": "current",
+  "Prepayments": "current",
+  "Director's loan account": "current",
+  "Suspense": "current",
+  "Bank": "current",
+  "Trade creditors": "creditor",
+  "Accruals": "creditor",
+  "Deferred income": "creditor",
+  "PAYE and NI": "creditor",
+  "Net wages control": "creditor",
+  "Corporation tax liability": "creditor",
+  "Share capital": "equity",
+  "Profit and loss reserve": "equity",
+  "Dividends": "equity",
+  "Sales": "income",
+  "Corporation tax charge": "tax"
+ },
+ "small_equipment_account": "Office costs"
+}

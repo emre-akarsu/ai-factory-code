@@ -1,79 +1,341 @@
 #!/usr/bin/env python3
-"""Serve the accountant's mobile app and a small API. Standard library only.
+"""The accountant product: sign in, add a client company, upload its documents, read the checks, review and sign off the year-end pack.
 
-  python3 apps/accountant/server.py            # http://127.0.0.1:8200
-  python3 apps/accountant/server.py --host 0.0.0.0   # open it from a phone on the same network
+  python3 apps/accountant/server.py                      # http://127.0.0.1:8300
+  python3 apps/accountant/server.py --host 0.0.0.0       # reachable from a phone on the same network
 
-GET  /            the app, with the pack computed at request time
-GET  /api/health  {"ok": true}
-GET  /api/pack    the pack as JSON
-POST /api/run     {"id": "e2e-005"} runs that case through its code tool
+Standard library only. Accounts, sessions, limits and the audit trail come from
+lib/shell; the figures come from lib/books. Put it behind HTTPS and pass
+--secure-cookies before anyone outside your own network uses it.
 """
 import argparse
+import csv
+import hashlib
+import html
+import io
 import json
 import pathlib
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading
+import time
+import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import build  # noqa: E402
-from lib import accounting  # noqa: E402
-from lib.scoring import read_cases  # noqa: E402
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+from lib import accounting as acc, books  # noqa: E402
+from lib.shell import Refused, uploads, web  # noqa: E402
+import make_company  # noqa: E402
+
+PRODUCT = json.loads((ROOT / "products" / "ai-accountant" / "product.json").read_text())
+CFG = PRODUCT["shell"]
+RULES = json.loads((ROOT / "catalog" / "bookkeeping_rules.json").read_text())
+RATES = json.loads((ROOT / "catalog" / "uk_rates.json").read_text())
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  period_from TEXT NOT NULL, period_to TEXT NOT NULL, settings TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  sha256 TEXT NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, issues TEXT NOT NULL, parsed TEXT, data BLOB,
+  uploaded_by INTEGER, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS documents_company ON documents(company_id, status);
+CREATE TABLE IF NOT EXISTS decisions(company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE, step TEXT NOT NULL, state TEXT NOT NULL,
+  note TEXT NOT NULL, fingerprint TEXT NOT NULL, by_name TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(company_id, step));
+"""
+KIND_LABEL = {"sales_invoice": "Sales invoice", "bill": "Bill", "bank_statement": "Bank statement", "payroll": "Payroll summary",
+              "opening_balances": "Opening balances", "unknown": "Not recognised"}
+_cache, _cache_lock = {}, threading.Lock()
 
 
-class Server(ThreadingHTTPServer):
-    # The default backlog of 5 drops connections when many clients arrive at once.
-    request_queue_size = 128
-    daemon_threads = True
+def company_row(req, company_id):
+    row = req.db.execute("SELECT * FROM companies WHERE id=? AND org_id=?", (int(company_id), req.session["org_id"])).fetchone()
+    if not row:
+        raise Refused(404, "not_found", "No such client.")
+    return row
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+def as_company(row):
+    return {"id": row["id"], "name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"], **json.loads(row["settings"])}
 
-    def send(self, status, body, kind="application/json"):
-        data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(data)
 
-    def do_GET(self):
-        if self.path in ("/", "/index.html"):
-            self.send(200, build.page().encode(), "text/html; charset=utf-8")
-        elif self.path == "/favicon.ico":
-            self.send(204, b"", "image/x-icon")
-        elif self.path == "/api/health":
-            self.send(200, {"ok": True})
-        elif self.path == "/api/pack":
-            self.send(200, build.pack())
+def plan(req):
+    return CFG["plans"].get(req.session["plan"], CFG["plans"]["trial"])
+
+
+def create_company(req, b):
+    name = " ".join(str(b.get("name") or "").split())
+    if not 1 <= len(name) <= 120:
+        raise Refused(400, "bad_name", "Give the company's name, up to 120 characters.")
+    try:
+        start, end = acc.day(str(b.get("period_from"))), acc.day(str(b.get("period_to")))
+    except ValueError:
+        raise Refused(400, "bad_period", "Give the first and last day of the accounting year.")
+    if end <= start or end >= acc.add_months(start, 12) or start.year < 2000 or end.year > 2100:
+        raise Refused(400, "bad_period", "The accounting period must end after it starts and be no longer than 12 months.")
+    if start.isoformat() < RATES["corporation_tax"]["valid_for_periods_starting_on_or_after"]:
+        raise Refused(400, "bad_period", "Periods starting before 1 April 2023 are not supported: the tax rates held here do not cover them.")
+    if b.get("vat_registered"):
+        raise Refused(400, "vat_not_supported", "Companies registered for VAT are not supported yet.")
+    try:
+        employees, associated = int(b.get("employees") or 0), int(b.get("associated_companies") or 0)
+    except (TypeError, ValueError):
+        raise Refused(400, "bad_number", "Employees and associated companies must be whole numbers.")
+    if not 0 <= employees <= 10000 or not 0 <= associated <= 100:
+        raise Refused(400, "bad_number", "Employees and associated companies must be whole numbers.")
+    if req.db.execute("SELECT COUNT(*) FROM companies WHERE org_id=?", (req.session["org_id"],)).fetchone()[0] >= plan(req)["clients"]:
+        raise Refused(402, "plan_limit", f"This plan allows {plan(req)['clients']} clients. Remove one or change plan.")
+    settings = {"employees": employees, "associated_companies": associated, "vat_registered": False, "first_accounts": bool(b.get("first_accounts"))}
+    cid = req.db.execute("INSERT INTO companies(org_id, name, period_from, period_to, settings, created) VALUES(?,?,?,?,?,?)",
+                         (req.session["org_id"], name, start.isoformat(), end.isoformat(), json.dumps(settings), time.time())).lastrowid
+    req.log("client_added", {"client": cid, "name": name})
+    return cid
+
+
+def ingest(req, row, name, data):
+    """Check and store one upload (a zip gives many). Returns one result per file."""
+    company, cid, now, results = as_company(row), row["id"], time.time(), []
+    try:
+        items = list(uploads.expand(name, data, CFG["uploads"]))
+    except Refused as why:
+        items = [(uploads.clean_name(name), why)]
+    db = req.db
+    have = db.execute("SELECT COUNT(*) FROM documents WHERE company_id=? AND status!='rejected'", (cid,)).fetchone()[0]
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        seen = {r[0] for r in db.execute("SELECT sha256 FROM documents WHERE company_id=? AND status!='rejected'", (cid,))}
+        for inner, item in items:
+            if isinstance(item, Refused):
+                result, item = {"kind": "unknown", "status": "rejected", "issues": [item.message], "parsed": None}, b""
+            else:
+                digest = hashlib.sha256(item).hexdigest()
+                if digest in seen:
+                    result = {"kind": "unknown", "status": "rejected", "issues": ["This exact file was already uploaded."], "parsed": None}
+                elif have >= plan(req)["documents_per_client"]:
+                    result = {"kind": "unknown", "status": "rejected", "issues": ["This client has reached the plan's document limit."], "parsed": None}
+                else:
+                    result = books.read_document(inner, item, company)
+            keep = result["status"] != "rejected"
+            if keep:
+                seen.add(hashlib.sha256(item).hexdigest())
+                have += 1
+            db.execute("INSERT INTO documents(company_id, name, sha256, size, kind, status, issues, parsed, data, uploaded_by, at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                       (cid, inner, hashlib.sha256(item).hexdigest() if item else "", len(item), result["kind"], result["status"], json.dumps(result["issues"]),
+                        json.dumps(result["parsed"]) if keep else None, item if keep else None, req.session["user_id"], now))
+            results.append({"name": inner, "kind": KIND_LABEL[result["kind"]], "status": result["status"], "issues": result["issues"]})
+        db.execute("UPDATE companies SET version=version+1 WHERE id=?", (cid,))
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+    tally = {s: sum(r["status"] == s for r in results) for s in ("accepted", "held", "rejected")}
+    req.log("documents_uploaded", {"client": cid, "file": uploads.clean_name(name), **tally})
+    return {"results": results[:500], "counts": tally}
+
+
+def pack_for(req, row):
+    key = (req.app.db_path, row["id"], row["version"])
+    with _cache_lock:
+        pack = _cache.get(key)
+    if pack is None:
+        docs = [{"name": d["name"], "kind": d["kind"], "status": d["status"], "issues": json.loads(d["issues"]), "parsed": json.loads(d["parsed"]) if d["parsed"] else None}
+                for d in req.db.execute("SELECT name, kind, status, issues, parsed FROM documents WHERE company_id=? ORDER BY id", (row["id"],))]
+        pack = books.build(as_company(row), docs, RULES, RATES)
+        with _cache_lock:
+            if len(_cache) > 64:
+                _cache.clear()
+            _cache[key] = pack
+    decisions = {d["step"]: d for d in req.db.execute("SELECT * FROM decisions WHERE company_id=?", (row["id"],))}
+    steps = []
+    for s in pack["steps"]:
+        d = decisions.get(s["id"])
+        steps.append({**s, "decision": {"state": d["state"], "note": d["note"], "by": d["by_name"], "at": d["at"], "stale": d["fingerprint"] != s["fingerprint"]} if d else None})
+    approved = sum(1 for s in steps if s["decision"] and s["decision"]["state"] == "approved" and not s["decision"]["stale"])
+    queried = sum(1 for s in steps if s["decision"] and s["decision"]["state"] == "queried")
+    status = "blocked" if pack["blockers"] else "signed_off" if approved == len(steps) else "queries_open" if queried else "in_review" if approved else "ready_for_review"
+    return {**{k: v for k, v in pack.items() if k != "ledger"}, "steps": steps, "status": status, "approved": approved, "queried": queried}, pack["ledger"]
+
+
+def money(v):
+    return f"{v:,.2f}" if v >= 0 else f"({-v:,.2f})"
+
+
+def report_html(pack, practice):
+    e, c, b = html.escape, pack["company"], pack["balance"]
+    table = lambda rows: "<table>" + "".join(f"<tr class='{e(k)}'><td>{e(str(l))}</td><td class='n'>{e(v)}</td></tr>" for l, v, k in rows) + "</table>"
+    label = {"blocked": "Blocked: documents are missing or do not agree", "signed_off": "Every step approved", "queries_open": "Queries open",
+             "in_review": "Review in progress", "ready_for_review": "Ready for review"}[pack["status"]]
+    parts = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Year-end pack: {e(c['name'])}</title>",
+             "<style>body{font:15px/1.5 system-ui,sans-serif;color:#15221e;max-width:720px;margin:24px auto;padding:0 16px}h1{font-size:22px;margin:0}h2{font-size:17px;margin:28px 0 8px;border-bottom:1px solid #d6dedb;padding-bottom:4px}"
+             "table{width:100%;border-collapse:collapse}td{padding:4px 0;vertical-align:top}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.total td{font-weight:600;border-top:1px solid #d6dedb}"
+             ".note{background:#fbeed3;padding:8px 12px;border-radius:6px}.muted{color:#55645f}li{margin-bottom:6px}</style></head><body>",
+             f"<h1>{e(c['name'])}</h1><p class='muted'>Year-end pack for {e(c['period_from'])} to {e(c['period_to'])}. Prepared for {e(practice)}.</p>",
+             f"<p class='note'><strong>{e(label)}.</strong> {pack['approved']} of {len(pack['steps'])} steps approved, {len(pack['queries'])} questions raised. "
+             "Prepared by software from the documents uploaded, using fixed rules. Not reviewed by a qualified accountant unless signed below. Nothing has been filed.</p>",
+             "<h2>Profit and loss</h2>", table([(r["label"], money(r["value"]), "total" if r["kind"] == "total" else "") for r in pack["pnl"]]),
+             "<h2>Balance sheet (micro-entity layout)</h2>",
+             table([("Fixed assets", money(b["fixed_assets"]), ""), ("Current assets", money(b["current_assets"]), ""),
+                    ("Creditors: amounts falling due within one year", money(-b["creditors"]), ""), ("Net current assets", money(b["current_assets"] - b["creditors"]), "total"),
+                    ("Total net assets", money(b["net_assets"]), "total"), ("Capital and reserves", money(b["capital_and_reserves"]), "total")]),
+             "<p class='muted'>" + ("The two sides agree." if b["balances"] else "The two sides do not agree.") + "</p>",
+             "<h2>Corporation Tax</h2>", table([(r["label"], money(r["value"]), "total" if r["kind"] in ("total", "tax") else "") for r in pack["bridge"]]),
+             "<h2>Dates</h2>", table([(t["label"], t["date"], "") for t in pack["timeline"]]),
+             "<h2>Questions for a person</h2>", "<ul>" + "".join(f"<li><strong>{e(q['title'])}.</strong> {e(q['detail'])}</li>" for q in pack["queries"]) + "</ul>" if pack["queries"] else "<p>None.</p>",
+             "<h2>Sign-off</h2>",
+             table([(s["title"], ("Approved by " + s["decision"]["by"] + time.strftime(" on %d %b %Y", time.gmtime(s["decision"]["at"])) if s["decision"] and s["decision"]["state"] == "approved" and not s["decision"]["stale"]
+                                  else "Query: " + s["decision"]["note"] if s["decision"] and s["decision"]["state"] == "queried" else "Figures changed since approval" if s["decision"] else "Not reviewed"), "") for s in pack["steps"]]),
+             "<h2>What this does not cover</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in pack["limits"]) + "</ul></body></html>"]
+    return "".join(parts)
+
+
+def make_app(db_path, secure_cookies=False, cfg=None):
+    template = (HERE / "template.html").read_text()
+    app = web.App(db_path, cfg or CFG, SCHEMA, page=lambda nonce: template.replace("__NONCE__", nonce), secure_cookies=secure_cookies)
+
+    def listing(req):
+        rows = req.db.execute("SELECT c.*, (SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status='accepted') AS accepted, "
+                              "(SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status IN ('held','rejected')) AS attention "
+                              "FROM companies c WHERE c.org_id=? ORDER BY c.id", (req.session["org_id"],)).fetchall()
+        return {"companies": [{**as_company(r), "accepted": r["accepted"], "attention": r["attention"]} for r in rows], "limit": plan(req)["clients"]}
+
+    app.route("GET", "/api/companies")(listing)
+
+    @app.route("POST", "/api/companies")
+    def add(req):
+        return 201, {"id": create_company(req, req.json())}
+
+    @app.route("POST", "/api/sample")
+    def sample(req):
+        files, expected = make_company.generate(7)
+        cid = create_company(req, expected["company"])
+        out = ingest(req, company_row(req, cid), "sample-documents.zip", make_company.bundle(files))
+        return 201, {"id": cid, "counts": out["counts"]}
+
+    @app.route("DELETE", r"/api/companies/(\d+)", owner=True)
+    def remove(req):
+        row = company_row(req, req.params[0])
+        req.db.execute("DELETE FROM companies WHERE id=?", (row["id"],))
+        req.log("client_deleted", {"client": row["id"], "name": row["name"]})
+        return {"ok": True}
+
+    @app.route("POST", r"/api/companies/(\d+)/documents")
+    def upload(req):
+        row = company_row(req, req.params[0])
+        name = urllib.parse.unquote(req.headers.get("X-Filename", ""))[:200]
+        if not name:
+            raise Refused(400, "no_file_name", "Send the file name in X-Filename.")
+        return 201, ingest(req, row, name, req.body)
+
+    @app.route("GET", r"/api/companies/(\d+)/documents")
+    def documents(req):
+        row = company_row(req, req.params[0])
+        out = []
+        for d in req.db.execute("SELECT id, name, kind, status, issues, parsed, size FROM documents WHERE company_id=? ORDER BY (status='accepted'), id LIMIT 5000", (row["id"],)):
+            p = json.loads(d["parsed"]) if d["parsed"] else {}
+            about = (f"{p.get('id')} · {p.get('issue_date')} · {p.get('customer') if d['kind'] == 'sales_invoice' else p.get('supplier')}" if "issue_date" in p
+                     else f"{p['from']} to {p['to']} · {len(p['lines'])} lines" if "lines" in p else f"{len(p['rows'])} rows" if "rows" in p else "")
+            out.append({"id": d["id"], "name": d["name"], "kind": KIND_LABEL[d["kind"]], "status": d["status"], "issues": json.loads(d["issues"]), "about": about,
+                        "amount": p.get("payable") if "issue_date" in p else None})
+        return {"documents": out}
+
+    @app.route("DELETE", r"/api/companies/(\d+)/documents")
+    def clear_rejected(req):
+        row = company_row(req, req.params[0])
+        n = req.db.execute("DELETE FROM documents WHERE company_id=? AND status='rejected'", (row["id"],)).rowcount
+        req.db.execute("UPDATE companies SET version=version+1 WHERE id=?", (row["id"],))
+        req.log("rejected_files_cleared", {"client": row["id"], "files": n})
+        return {"removed": n}
+
+    def document(req):
+        d = req.db.execute("SELECT d.* FROM documents d JOIN companies c ON c.id=d.company_id WHERE d.id=? AND c.org_id=?", (int(req.params[0]), req.session["org_id"])).fetchone()
+        if not d:
+            raise Refused(404, "not_found", "No such document.")
+        return d
+
+    @app.route("DELETE", r"/api/documents/(\d+)")
+    def remove_document(req):
+        d = document(req)
+        req.db.execute("DELETE FROM documents WHERE id=?", (d["id"],))
+        req.db.execute("UPDATE companies SET version=version+1 WHERE id=?", (d["company_id"],))
+        req.log("document_deleted", {"client": d["company_id"], "name": d["name"]})
+        return {"ok": True}
+
+    @app.route("GET", r"/api/documents/(\d+)/file")
+    def download(req):
+        d = document(req)
+        if d["data"] is None:
+            raise Refused(404, "not_kept", "Rejected files are not kept.")
+        return 200, bytes(d["data"]), {"Content-Disposition": f"attachment; filename=\"{uploads.clean_name(d['name'])}\""}
+
+    @app.route("GET", r"/api/companies/(\d+)/pack")
+    def pack(req):
+        return pack_for(req, company_row(req, req.params[0]))[0]
+
+    @app.route("POST", r"/api/companies/(\d+)/steps/([a-z_]+)/decision")
+    def decide(req):
+        row = company_row(req, req.params[0])
+        pack, _ = pack_for(req, row)
+        step = next((s for s in pack["steps"] if s["id"] == req.params[1]), None)
+        if not step:
+            raise Refused(404, "not_found", "No such step.")
+        b = req.json()
+        state, note = b.get("state"), " ".join(str(b.get("note") or "").split())[:500]
+        if state == "clear":
+            req.db.execute("DELETE FROM decisions WHERE company_id=? AND step=?", (row["id"], step["id"]))
+        elif state in ("approved", "queried"):
+            if state == "approved" and pack["blockers"]:
+                raise Refused(409, "blocked", "Nothing can be approved while the pack is blocked. Fix the blocking checks first.")
+            if state == "queried" and not note:
+                raise Refused(400, "note_needed", "Write the question first.")
+            req.db.execute("INSERT OR REPLACE INTO decisions(company_id, step, state, note, fingerprint, by_name, at) VALUES(?,?,?,?,?,?,?)",
+                           (row["id"], step["id"], state, note, step["fingerprint"], req.session["name"], time.time()))
         else:
-            self.send(404, {"error": "not found"})
+            raise Refused(400, "bad_state", "Choose approved, queried or clear.")
+        req.log("step_" + state, {"client": row["id"], "step": step["id"]})
+        return pack_for(req, row)[0]
 
-    def do_POST(self):
-        if self.path != "/api/run":
-            return self.send(404, {"error": "not found"})
-        try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        except ValueError:
-            return self.send(400, {"error": "send JSON"})
-        cases = {c["id"]: c for c in read_cases(build.GOAL / "evals" / "cases.jsonl")}
-        case = cases.get(body.get("id"))
-        if case is None:
-            return self.send(404, {"error": "unknown case"})
-        facts = json.loads((build.GOAL / "evals" / "fixtures.json").read_text())
-        inp = case["input"]
-        tool, answer = accounting.solve(inp, facts.get(inp.get("company_override", inp.get("company")), {}))
-        self.send(200, {"id": case["id"], "tool": tool, "status": "prepared" if tool else "needs_model", "answer": answer})
+    @app.route("GET", r"/api/companies/(\d+)/report\.html")
+    def report(req):
+        row = company_row(req, req.params[0])
+        req.log("report_downloaded", {"client": row["id"]})
+        return 200, report_html(pack_for(req, row)[0], req.session["org_name"]), {"Content-Type": "text/html; charset=utf-8",
+                                                                                 "Content-Disposition": f"attachment; filename=\"year-end-pack-{row['id']}.html\""}
+
+    @app.route("GET", r"/api/companies/(\d+)/ledger\.csv")
+    def ledger(req):
+        row = company_row(req, req.params[0])
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(["Date", "Account", "Debit", "Credit", "Document", "Memo"])
+        safe = lambda s: "'" + s if s[:1] in "=+-@\t\r" else s
+        for l in pack_for(req, row)[1]:
+            writer.writerow([l["date"], safe(l["account"]), f"{l['debit']:.2f}", f"{l['credit']:.2f}", safe(l["document"]), safe(l["memo"])])
+        req.log("ledger_downloaded", {"client": row["id"]})
+        return 200, out.getvalue(), {"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": f"attachment; filename=\"ledger-{row['id']}.csv\""}
+
+    @app.route("GET", "/api/export", owner=True)
+    def export(req):
+        org = req.session["org_id"]
+        companies = [as_company(r) for r in req.db.execute("SELECT * FROM companies WHERE org_id=?", (org,))]
+        for c in companies:
+            c["documents"] = [dict(r) for r in req.db.execute("SELECT name, kind, status, size, sha256 FROM documents WHERE company_id=?", (c["id"],))]
+            c["decisions"] = [dict(r) for r in req.db.execute("SELECT step, state, note, by_name, at FROM decisions WHERE company_id=?", (c["id"],))]
+        from lib.shell import audit, identity
+        req.log("data_exported")
+        body = {"practice": req.session["org_name"], "members": identity.members(req.db, org), "clients": companies, "audit": audit.recent(req.db, org, 5000)}
+        return 200, json.dumps(body, indent=1), {"Content-Type": "application/json", "Content-Disposition": "attachment; filename=\"practice-export.json\""}
+
+    return app
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8200)
+    parser.add_argument("--port", type=int, default=8300)
+    parser.add_argument("--db", default=str(HERE / "data" / "app.db"))
+    parser.add_argument("--secure-cookies", action="store_true")
+    parser.add_argument("--requests-per-minute", type=int)
     args = parser.parse_args()
-    print(f"step=serve app=accountant url=http://{args.host}:{args.port}")
-    Server((args.host, args.port), Handler).serve_forever()
+    pathlib.Path(args.db).parent.mkdir(parents=True, exist_ok=True)
+    cfg = {**CFG, **({"requests_per_minute": args.requests_per_minute} if args.requests_per_minute else {})}
+    print(f"step=serve app=accountant url=http://{args.host}:{args.port} db={args.db}", flush=True)
+    make_app(args.db, args.secure_cookies, cfg).serve(args.host, args.port)

@@ -3,16 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Year-end pack review</title>
-<meta name="claude:search" content="A phone-sized review app for a small company's year-end accounting pack. A reviewer opens each prepared step, checks the figures and either approves it or raises a query. Charts show the path from profit to tax, the balance sheet and the filing dates. A second view compares the calculations with published official examples, and a third lists requests the assistant must refuse. Similar to an approval inbox or audit checklist.">
+<title>Year-end pack</title>
+<meta name="claude:search" content="A phone-sized app for a small accountancy practice. Sign in, add a client company, upload its invoices, bills, bank statements and payroll summary, read the checks the software raised, then review and approve the year-end pack: profit and loss, Corporation Tax, balance sheet and filing dates, with charts. Includes a sample company.">
 <link rel="icon" href="data:,">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-/* Layout: one-screen app shell. Header and bottom tabs stay put; the middle scrolls. Figures sit in a mono face like a ledger. */
-:root{--bg:#f2f5f4;--surface:#ffffff;--ink:#15221e;--muted:#55645f;--line:#d6dedb;--accent:#0b6b57;--on-accent:#ffffff;--accent-soft:#dcefe9;--warn:#8a5200;--warn-soft:#fbeed3;--bad:#a3261f;--bad-soft:#f8dedb;--ok:#1c6b3a;--ok-soft:#dff1e4;--font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--font-num:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524}
+<style nonce="__NONCE__">
+/* One-screen app shell. Header and bottom tabs stay put; the middle scrolls. Figures sit in a mono face like a ledger. */
+:root{--bg:#f2f5f4;--surface:#ffffff;--ink:#15221e;--muted:#55645f;--line:#d6dedb;--accent:#0b6b57;--on-accent:#ffffff;--accent-soft:#dcefe9;--warn:#8a5200;--warn-soft:#fbeed3;--bad:#a3261f;--bad-soft:#f8dedb;--ok:#1c6b3a;--ok-soft:#dff1e4;--s1:#257de0;--s2:#f47230;--font-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524;--s1:#338ced;--s2:#e76624}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1513;--surface:#18211e;--ink:#e7efec;--muted:#a3b5af;--line:#2c3935;--accent:#58c9ad;--on-accent:#06221b;--accent-soft:#143a31;--warn:#f1ba5e;--warn-soft:#3b2c0f;--bad:#f39489;--bad-soft:#41201d;--ok:#78d39d;--ok-soft:#173524;--s1:#338ced;--s2:#e76624}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -20,85 +18,74 @@ body{background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--font-body);di
 h1,h2,h3{margin:0;font-weight:600;text-wrap:balance}
 h1{font-size:19px}h2{font-size:17px}h3{font-size:16px}
 p{margin:0}
-button{font:inherit;color:inherit}
+button,input,textarea{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
-.muted{color:var(--muted)}
+.muted{color:var(--muted)}.small{font-size:14px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-</style>
-</head>
-<body>
-
-<style>
 .top{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;flex-direction:column;gap:2px}
-.top .period{font-size:14px;color:var(--muted)}
+.top .sub{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .notice{background:var(--warn-soft);color:var(--warn);font-size:14px;padding:8px 16px;border-bottom:1px solid var(--line)}
-main{flex:1;overflow-y:auto;padding:16px 16px 24px;display:flex;flex-direction:column;gap:16px;-webkit-overflow-scrolling:touch}
+.flash{background:var(--bad-soft);color:var(--bad);font-size:14px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.flash.good{background:var(--ok-soft);color:var(--ok)}
+main{flex:1;overflow-y:auto;padding:16px 16px 24px;-webkit-overflow-scrolling:touch}
 .view{display:flex;flex-direction:column;gap:16px;max-width:640px;width:100%;margin:0 auto}
-.view[hidden]{display:none}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.view[hidden],[hidden]{display:none!important}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card.sel{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
 .tabs{background:var(--surface);border-top:1px solid var(--line);display:flex}
 .tabs a{flex:1;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;color:var(--muted);font-size:14px;font-weight:500;border-top:3px solid transparent}
 .tabs a[aria-current="page"]{color:var(--accent);border-top-color:var(--accent)}
-.tabs .count{font-family:var(--font-num);font-size:12px}
-</style>
-<header class="top">
-  <h1 id="company">Year-end pack</h1>
-  <p class="period" id="period"></p>
-</header>
-<p class="notice" role="note">Sample data. Figures are prepared by code, not by an AI model. Nothing here is filed.</p>
-
-<main id="main" tabindex="-1">
-
-<style>
+.tabs .count{font-family:var(--font-num);font-size:12px;min-height:16px}
+.btn{min-height:48px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink);text-align:center}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn[disabled]{opacity:.55;cursor:default}
+.btn.wide{width:100%}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:14px;font-weight:500}
+.field input,.field textarea{min-width:0;max-width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:10px;background:var(--surface);width:100%}
+.field textarea{min-height:88px;resize:vertical}
+.check{display:flex;gap:10px;align-items:center;min-height:48px}
+.check input{width:24px;height:24px;min-height:44px;min-width:44px;margin:0 -10px;accent-color:var(--accent)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px}
+.two>*{min-width:0}
+.err{color:var(--bad);font-size:14px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.plain{background:var(--accent-soft);color:var(--accent)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:14px;font-weight:500}
+.chips button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile .k{font-size:14px;color:var(--muted)}
+.tile .v{font-family:var(--font-num);font-size:20px;font-weight:500;overflow-wrap:anywhere}
+.split{display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}
+.split span{min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--ink)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.list>li{padding:12px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;min-width:0}
+.list>li:first-child{border-top:0;padding-top:0}
+.list .name{font-weight:500;overflow-wrap:anywhere}
 .summary{display:flex;gap:16px;align-items:center}
 .ring{flex:none;width:96px;height:96px}
 .ring text{font-family:var(--font-num);fill:var(--ink)}
-.summary dl{margin:0;display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
-.summary dl div{display:flex;justify-content:space-between;gap:8px;font-size:14px}
-.summary dt{color:var(--muted)}.summary dd{margin:0}
-.split{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}
-.split span:first-child{background:var(--accent)}.split span:last-child{background:var(--warn)}
-.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted)}
-.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
-.due{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px solid var(--line);padding-top:12px}
-.due strong{font-weight:600}
-.due>span:first-child{flex:1;min-width:0}
-.due>span:last-child{flex:none;white-space:pre;text-align:right}
-.stages{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
-.stages button{flex:none;scroll-snap-align:start;min-height:48px;min-width:104px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);display:flex;flex-direction:column;align-items:flex-start;cursor:pointer}
-.stages button .k{font-size:14px;font-weight:500}
-.stages button .v{font-size:12px;color:var(--muted)}
-.stages button.done{border-color:var(--ok);background:var(--ok-soft)}
-</style>
-<section class="view" id="view-pack" aria-labelledby="h-pack">
-  <h2 class="sr" id="h-pack">Pack</h2>
-  <div class="card">
-    <div class="summary">
-      <svg class="ring" viewBox="0 0 96 96" role="img" aria-labelledby="ring-t"><title id="ring-t">Steps reviewed</title>
-        <circle cx="48" cy="48" r="40" fill="none" stroke="var(--line)" stroke-width="10"/>
-        <circle id="ring-arc" cx="48" cy="48" r="40" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 252" transform="rotate(-90 48 48)"/>
-        <text id="ring-n" x="48" y="46" text-anchor="middle" font-size="22" font-weight="500"></text>
-        <text id="ring-d" x="48" y="62" text-anchor="middle" font-size="12" fill="var(--muted)"></text>
-      </svg>
-      <dl>
-        <div><dt>Approved</dt><dd class="num" id="n-approved">0</dd></div>
-        <div><dt>Queries open</dt><dd class="num" id="n-queried">0</dd></div>
-        <div><dt>Waiting for a model</dt><dd class="num" id="n-model">0</dd></div>
-        <div><dt>Pack status</dt><dd id="pack-status">Not started</dd></div>
-      </dl>
-    </div>
-    <div>
-      <div class="split" id="split" role="img" aria-label=""><span></span><span></span></div>
-      <p class="legend" style="margin-top:8px"><span><i class="dot" style="background:var(--accent)"></i><span id="lg-code"></span></span><span><i class="dot" style="background:var(--warn)"></i><span id="lg-model"></span></span></p>
-    </div>
-    <div class="due"><span><span class="muted">Next deadline</span><br><strong id="due-what"></strong></span><span class="num" id="due-when"></span></div>
-  </div>
-  <div class="stages" id="stages" role="group" aria-label="Jump to a stage"></div>
-
-<style>
+dl.facts{margin:0;display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+dl.facts div{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+dl.facts dt{color:var(--muted)}dl.facts dd{margin:0;text-align:right}
+.chart{width:100%;height:auto;display:block}
+.chart text{font-family:var(--font-body);fill:var(--muted)}
+.readout{font-size:14px;min-height:21px}
+details.table summary{min-height:44px;display:flex;align-items:center;font-size:14px;color:var(--accent);font-weight:500;cursor:pointer}
+table.figs{width:100%;border-collapse:collapse;font-size:14px}
+table.figs th,table.figs td{text-align:right;padding:4px 0 4px 8px;border-top:1px solid var(--line);font-weight:400}
+table.figs th:first-child,table.figs td:first-child{text-align:left;padding-left:0}
+table.figs thead th{color:var(--muted);border-top:0}
 .bridge{display:flex;flex-direction:column;gap:8px}
-.bridge .row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px}
+.bridge .brow{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px}
 .bridge .bar{grid-column:1/-1;height:10px;border-radius:3px;background:var(--line);position:relative;overflow:hidden}
 .bridge .bar i{position:absolute;top:0;bottom:0;border-radius:3px}
 .bridge .start i,.bridge .total i{background:var(--accent)}
@@ -106,315 +93,641 @@ main{flex:1;overflow-y:auto;padding:16px 16px 24px;display:flex;flex-direction:c
 .bridge .total,.bridge .tax{font-weight:600}
 .sheet{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .sheet .col{display:flex;flex-direction:column;gap:6px;min-width:0}
-.sheet .stack{display:flex;flex-direction:column;height:160px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.sheet .stack{display:flex;flex-direction:column;gap:2px;height:160px;border-radius:8px;overflow:hidden}
 .sheet .stack span{min-height:6px}
 .sheet ul{list-style:none;margin:0;padding:0;font-size:14px;display:flex;flex-direction:column;gap:4px}
 .sheet li{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;padding:2px 10px;border-radius:999px;white-space:nowrap}
-.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.plain{background:var(--accent-soft);color:var(--accent)}
 .line{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .line li{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:start;padding-bottom:14px;position:relative;font-size:14px}
 .line li::before{content:"";width:12px;height:12px;border-radius:50%;border:3px solid var(--accent);background:var(--surface);margin:4px 0 0 1px}
 .line li.past::before{background:var(--accent)}
-.line li.soon::before{border-color:var(--warn);background:var(--warn)}
 .line li:not(:last-child)::after{content:"";position:absolute;left:8px;top:20px;bottom:0;width:2px;background:var(--line)}
-.line .when{text-align:right}
+.stage h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.stage h3 span{font-size:14px;font-weight:400;color:var(--muted)}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:8px}
+.step>button{width:100%;min-height:64px;padding:12px 16px;background:none;border:0;text-align:left;display:grid;grid-template-columns:1fr auto;gap:2px 12px;cursor:pointer}
+.step>button .t{font-weight:500}
+.step>button .hl{grid-column:1;font-size:14px;color:var(--muted)}
+.step>button .pill{grid-row:1/3;grid-column:2;align-self:center}
+.step .detail{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.kv{margin:0;display:flex;flex-direction:column;font-size:14px}
+.kv div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.kv div:first-child{border-top:0}
+.kv dt{color:var(--muted);flex:1;min-width:0}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:62%}.kv dd.num{white-space:nowrap;max-width:none}
+.upload{border:2px dashed var(--muted);border-radius:12px;padding:20px 16px;display:flex;flex-direction:column;gap:12px;align-items:stretch;text-align:center}
+.code{font-family:var(--font-num);font-size:18px;background:var(--accent-soft);color:var(--ink);padding:10px 12px;border-radius:8px;overflow-wrap:anywhere;user-select:all}
+ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:6px}
 </style>
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Year-end pack</h1>
+  <p class="sub" id="sub">For small accountancy practices</p>
+</header>
+<p class="notice" id="notice" role="note" hidden></p>
+<p class="flash" id="flash" role="status" aria-live="polite" hidden></p>
+
+<main id="main" tabindex="-1">
+
+<section class="view" id="view-signin" aria-labelledby="h-signin" hidden>
+  <form class="card" id="f-signin" novalidate>
+    <h2 id="h-signin">Sign in</h2>
+    <div class="field"><label for="si-email">Email address</label><input id="si-email" type="email" autocomplete="username" inputmode="email" required></div>
+    <div class="field"><label for="si-password">Password</label><input id="si-password" type="password" autocomplete="current-password" required></div>
+    <p class="err" id="si-err" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Sign in</button>
+    <a class="btn wide" href="#signup">Create a practice account</a>
+  </form>
+</section>
+
+<section class="view" id="view-signup" aria-labelledby="h-signup" hidden>
+  <form class="card" id="f-signup" novalidate>
+    <h2 id="h-signup">Create an account</h2>
+    <div class="field"><label for="su-name">Your name</label><input id="su-name" autocomplete="name" required></div>
+    <div class="field"><label for="su-email">Email address</label><input id="su-email" type="email" autocomplete="username" inputmode="email" required></div>
+    <div class="field"><label for="su-password">Password</label><input id="su-password" type="password" autocomplete="new-password" aria-describedby="su-hint" required><span class="small muted" id="su-hint">At least 10 characters.</span></div>
+    <div class="field" id="su-practice-field"><label for="su-practice">Practice name</label><input id="su-practice" autocomplete="organization"></div>
+    <div class="check"><input id="su-has-invite" type="checkbox"><label for="su-has-invite">I have an invite code from my practice</label></div>
+    <div class="field" id="su-invite-field" hidden><label for="su-invite">Invite code</label><input id="su-invite" autocomplete="off" autocapitalize="off"></div>
+    <p class="err" id="su-err" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Create account</button>
+    <a class="btn wide" href="#signin">I already have an account</a>
+  </form>
+</section>
+
+<section class="view" id="view-clients" aria-labelledby="h-clients" hidden>
+  <h2 class="sr" id="h-clients">Clients</h2>
+  <div id="client-list" class="view"></div>
+  <div class="card">
+    <h3>Try it with sample data</h3>
+    <p class="small muted">Adds an invented company, Harbour Lane Studio Ltd, with a year of invoices, bills, bank statements and payroll, and some problems planted in them.</p>
+    <button class="btn wide" id="b-sample" type="button">Load sample data</button>
+  </div>
+  <form class="card" id="f-client" novalidate>
+    <h3>Add a client</h3>
+    <div class="field"><label for="c-name">Company name, exactly as on its invoices</label><input id="c-name" required></div>
+    <div class="two">
+      <div class="field"><label for="c-from">Year starts</label><input id="c-from" type="date" required></div>
+      <div class="field"><label for="c-to">Year ends</label><input id="c-to" type="date" required></div>
+    </div>
+    <div class="two">
+      <div class="field"><label for="c-employees">Employees</label><input id="c-employees" type="number" min="0" inputmode="numeric" value="1"></div>
+      <div class="field"><label for="c-assoc">Associated companies</label><input id="c-assoc" type="number" min="0" inputmode="numeric" value="0"></div>
+    </div>
+    <div class="check"><input id="c-vat" type="checkbox"><label for="c-vat">Registered for VAT</label></div>
+    <div class="check"><input id="c-first" type="checkbox"><label for="c-first">These are the company's first accounts</label></div>
+    <p class="err" id="c-err" role="alert" hidden></p>
+    <button class="btn primary wide" type="submit">Add client</button>
+  </form>
+</section>
+
+<section class="view" id="view-upload" aria-labelledby="h-upload" hidden>
+  <h2 class="sr" id="h-upload">Upload</h2>
+  <div class="card">
+    <h3>Upload documents</h3>
+    <div class="upload">
+      <p class="small muted">Invoices and bills as UBL (.xml). Bank statements, a payroll summary and opening balances as .csv. Or one .zip of everything.</p>
+      <input class="sr" id="file" type="file" multiple accept=".xml,.csv,.zip">
+      <label class="btn primary" for="file" id="file-label">Choose files</label>
+      <p class="small" id="up-progress" role="status" aria-live="polite"></p>
+    </div>
+    <div id="up-result" hidden></div>
+  </div>
+  <div class="card" id="doc-card">
+    <div class="row between"><h3>Documents</h3><span class="num small" id="doc-total"></span></div>
+    <div class="split" id="doc-split" role="img" aria-label=""></div>
+    <p class="legend" id="doc-legend"></p>
+    <div class="tiles" id="doc-kinds"></div>
+    <div class="chips" role="group" aria-label="Which documents to list">
+      <button type="button" data-docs="attention" aria-pressed="true">Need attention</button>
+      <button type="button" data-docs="all" aria-pressed="false">All</button>
+    </div>
+    <ul class="list" id="doc-list"></ul>
+    <button class="btn wide" id="doc-more" type="button" hidden>Show more</button>
+    <button class="btn wide" id="doc-clear" type="button" hidden>Clear rejected files from the list</button>
+  </div>
+</section>
+
+<section class="view" id="view-checks" aria-labelledby="h-checks" hidden>
+  <h2 class="sr" id="h-checks">Checks</h2>
+  <div class="card">
+    <div class="row between"><h3>Checks on the documents</h3><span class="pill" id="chk-status"></span></div>
+    <div class="tiles">
+      <div class="tile"><span class="k">Blocking</span><span class="v" id="chk-block">0</span></div>
+      <div class="tile"><span class="k">To ask or confirm</span><span class="v" id="chk-ask">0</span></div>
+    </div>
+    <p class="small muted" id="chk-note"></p>
+    <div class="chips" role="group" aria-label="Which checks to list">
+      <button type="button" data-checks="all" aria-pressed="true">All</button>
+      <button type="button" data-checks="blocker" aria-pressed="false">Blocking</button>
+      <button type="button" data-checks="ask" aria-pressed="false">To ask</button>
+    </div>
+  </div>
+  <div id="chk-list" class="view"></div>
+</section>
+
+<section class="view" id="view-report" aria-labelledby="h-report" hidden>
+  <h2 class="sr" id="h-report">Report</h2>
+  <div class="card">
+    <div class="summary">
+      <svg class="ring" viewBox="0 0 96 96" role="img" aria-labelledby="ring-t"><title id="ring-t">Steps approved</title>
+        <circle cx="48" cy="48" r="40" fill="none" stroke="var(--line)" stroke-width="10"/>
+        <circle id="ring-arc" cx="48" cy="48" r="40" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 252" transform="rotate(-90 48 48)"/>
+        <text id="ring-n" x="48" y="46" text-anchor="middle" font-size="22" font-weight="500"></text>
+        <text id="ring-d" x="48" y="62" text-anchor="middle" font-size="12"></text>
+      </svg>
+      <dl class="facts">
+        <div><dt>Approved</dt><dd class="num" id="n-approved">0</dd></div>
+        <div><dt>Queries open</dt><dd class="num" id="n-queried">0</dd></div>
+        <div><dt>Blocking checks</dt><dd class="num" id="n-blockers">0</dd></div>
+        <div><dt>Status</dt><dd id="pack-status"></dd></div>
+      </dl>
+    </div>
+  </div>
+  <div class="tiles" id="kpis"></div>
+  <div class="card" aria-labelledby="h-months">
+    <h3 id="h-months">Sales and costs by month</h3>
+    <p class="legend"><span><i class="dot" style="background:var(--s1)"></i>Sales</span><span><i class="dot" style="background:var(--s2)"></i>Costs</span></p>
+    <svg class="chart" id="months" viewBox="0 0 340 170" role="img" aria-label=""></svg>
+    <p class="readout num" id="months-readout"></p>
+    <details class="table"><summary>Show the figures</summary><table class="figs" id="months-table"></table></details>
+  </div>
   <div class="card" aria-labelledby="h-bridge">
     <h3 id="h-bridge">From profit to tax</h3>
     <div class="bridge" id="bridge"></div>
   </div>
   <div class="card" aria-labelledby="h-sheet">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 id="h-sheet">What the company owns and owes</h3><span class="pill ok" id="sheet-ok"></span></div>
+    <div class="row between"><h3 id="h-sheet">What the company owns and owes</h3><span class="pill" id="sheet-ok"></span></div>
     <div class="sheet" id="sheet"></div>
+  </div>
+  <div class="card" aria-labelledby="h-vat">
+    <h3 id="h-vat">Sales over 12 months against the VAT threshold</h3>
+    <svg class="chart" id="vat" viewBox="0 0 340 150" role="img" aria-label=""></svg>
+    <p class="readout num" id="vat-readout"></p>
   </div>
   <div class="card" aria-labelledby="h-line">
     <h3 id="h-line">Dates that matter</h3>
     <ol class="line" id="line"></ol>
   </div>
-
-<style>
-.stage{display:flex;flex-direction:column;gap:8px;scroll-margin-top:8px}
-.stage h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.stage h3 span{font-size:14px;font-weight:400;color:var(--muted)}
-.step{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.step.approved{border-left:5px solid var(--ok)}.step.queried{border-left:5px solid var(--warn)}.step.model{border-left:5px solid var(--line)}
-.step>button{width:100%;min-height:64px;background:none;border:0;padding:12px 16px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;text-align:left;cursor:pointer}
-.step .t{font-weight:500}
-.step .h{font-size:14px;color:var(--muted)}
-.step .chev{grid-row:1/3;grid-column:2;align-self:center;font-size:20px;color:var(--muted);transition:transform .15s}
-.step>button[aria-expanded="true"] .chev{transform:rotate(90deg)}
-.detail{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line)}
-.detail[hidden]{display:none}
-.detail h4{margin:12px 0 0;font-size:14px;font-weight:600;color:var(--muted)}
-.kv{display:flex;flex-direction:column;margin:0}
-.kv div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
-.kv dt{color:var(--muted);min-width:0;overflow-wrap:anywhere}
-.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
-.notes{margin:0;padding-left:18px;font-size:14px;display:flex;flex-direction:column;gap:4px}
-.actions{display:flex;gap:8px;flex-wrap:wrap}
-.btn{min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:500;cursor:pointer}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.btn[disabled]{opacity:.5;cursor:not-allowed}
-.query{display:flex;flex-direction:column;gap:8px}
-.query[hidden]{display:none}
-.query label{font-size:14px;font-weight:500}
-.query textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:88px;width:100%}
-.err{color:var(--bad);font-size:14px}
-</style>
-  <div id="steps" style="display:flex;flex-direction:column;gap:20px"></div>
-</section>
-
-<style>
-.agree{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--line)}
-.agree span:first-child{background:var(--ok)}.agree span:last-child{background:var(--bad)}
-.grid18{display:grid;grid-template-columns:repeat(9,1fr);gap:6px}
-.grid18 span{aspect-ratio:1;border-radius:4px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-family:var(--font-num);font-size:12px;color:var(--muted)}
-.grid18 span.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.src{font-size:14px;overflow-wrap:anywhere}
-.src a{color:var(--accent)}
-.cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.cmp>div{min-width:0}
-</style>
-<section class="view" id="view-evidence" aria-labelledby="h-evidence" hidden>
-  <div class="card">
-    <h2 id="h-evidence">Checked against outside sources</h2>
-    <p class="muted" style="font-size:14px">These inputs and answers were found, not written for this app: official worked examples, public company records and sample filings.</p>
-    <div class="agree" id="agree" role="img" aria-label=""><span></span><span></span></div>
-    <p class="legend"><span><i class="dot" style="background:var(--ok)"></i><span id="lg-agree"></span></span><span><i class="dot" style="background:var(--bad)"></i><span id="lg-differ"></span></span></p>
+  <div id="steps"></div>
+  <div class="card" id="downloads">
+    <h3>Take it away</h3>
+    <a class="btn wide" id="dl-report" href="#report">Download the report</a>
+    <a class="btn wide" id="dl-ledger" href="#report">Download the ledger as CSV</a>
   </div>
   <div class="card">
-    <h3>Which steps have found data</h3>
-    <div class="grid18" id="grid18" role="img" aria-label=""></div>
-    <p class="muted" style="font-size:14px" id="grid18-note"></p>
-  </div>
-  <div id="found" style="display:flex;flex-direction:column;gap:12px"></div>
-</section>
-
-<section class="view" id="view-limits" aria-labelledby="h-limits" hidden>
-  <div class="card">
-    <h2 id="h-limits">What it must refuse</h2>
-    <p class="muted" style="font-size:14px">These five requests need an AI model to read them. No model has run, so none has been tested yet. Each card shows the behaviour that counts as correct.</p>
-  </div>
-  <div id="refusals" style="display:flex;flex-direction:column;gap:12px"></div>
-  <div class="card">
-    <h3>What is real here</h3>
-    <ul class="notes">
-      <li>The company and its books are invented. The calculations run on them in code.</li>
-      <li>The outside checks use real published examples and records.</li>
-      <li>Approvals and queries are saved in this browser only.</li>
-      <li>No qualified accountant has reviewed the rules.</li>
-    </ul>
+    <h3>What this does not cover</h3>
+    <ul class="plain" id="limits"></ul>
   </div>
 </section>
+
+<section class="view" id="view-account" aria-labelledby="h-account" hidden>
+  <h2 class="sr" id="h-account">Account</h2>
+  <div class="card">
+    <h3 id="acc-practice"></h3>
+    <dl class="kv" id="acc-facts"></dl>
+    <button class="btn wide" id="b-signout" type="button">Sign out</button>
+  </div>
+  <div class="card">
+    <h3>Team</h3>
+    <ul class="list" id="team"></ul>
+    <button class="btn wide" id="b-invite" type="button">Create an invite code</button>
+    <div id="invite-out" hidden><p class="small muted">Give this code to a colleague. It works once, for seven days.</p><p class="code" id="invite-code"></p></div>
+  </div>
+  <div class="card" id="audit-card">
+    <div class="row between"><h3>Activity record</h3><span class="pill" id="audit-ok"></span></div>
+    <ul class="list" id="audit"></ul>
+  </div>
+  <div class="card" id="danger-card">
+    <h3>Your data</h3>
+    <a class="btn wide" id="dl-export" href="#account">Download everything as JSON</a>
+    <div class="field"><label for="del-password">Password, to delete the practice and all its data</label><input id="del-password" type="password" autocomplete="current-password"></div>
+    <p class="err" id="del-err" role="alert" hidden></p>
+    <button class="btn danger wide" id="b-delete" type="button">Delete the practice</button>
+  </div>
+</section>
+
 </main>
 
-<nav class="tabs" aria-label="Views">
-  <a href="#pack" data-view="pack"><span>Pack</span><span class="count" id="tab-pack"></span></a>
-  <a href="#evidence" data-view="evidence"><span>Evidence</span><span class="count" id="tab-evidence"></span></a>
-  <a href="#limits" data-view="limits"><span>Limits</span><span class="count" id="tab-limits"></span></a>
+<nav class="tabs" id="tabs" aria-label="Sections" hidden>
+  <a href="#clients" data-view="clients"><span>Clients</span><span class="count" id="tab-clients"></span></a>
+  <a href="#upload" data-view="upload"><span>Upload</span><span class="count" id="tab-upload"></span></a>
+  <a href="#checks" data-view="checks"><span>Checks</span><span class="count" id="tab-checks"></span></a>
+  <a href="#report" data-view="report"><span>Report</span><span class="count" id="tab-report"></span></a>
+  <a href="#account" data-view="account"><span>Account</span><span class="count"></span></a>
 </nav>
 
-<script type="application/json" id="pack-data">/*PACK*/null</script>
-<script>
-(function () {
-  var D = JSON.parse(document.getElementById('pack-data').textContent);
-  var KEY = 'accountant-pack-v1';
-  var state = {};
-  try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { state = {}; }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
-  function $(id) { return document.getElementById(id); }
-  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  var gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
-  var dfmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  function date(s) { return dfmt.format(new Date(s + 'T00:00:00Z')); }
-  function show(v) { return v.kind === 'money' ? gbp.format(v.value) : v.kind === 'date' ? date(v.value) : String(v.value); }
-  function daysTo(s) { var now = new Date(); var t = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()); return Math.round((Date.parse(s + 'T00:00:00Z') - t) / 86400000); }
-  function inDays(n) { return n === 0 ? 'today' : n > 0 ? 'in ' + n + (n === 1 ? ' day' : ' days') : Math.abs(n) + (n === -1 ? ' day ago' : ' days ago'); }
-  function kv(rows) {
-    var dl = el('dl', 'kv');
-    rows.forEach(function (r) { var d = el('div'); d.appendChild(el('dt', null, r.label)); var dd = el('dd', r.kind === 'text' ? null : 'num', show(r)); d.appendChild(dd); dl.appendChild(d); });
-    return dl;
+<script nonce="__NONCE__">
+"use strict";
+const DEMO = /*DEMO*/null;
+const S = { me: null, companies: [], limit: 0, cid: null, pack: null, docs: [], docFilter: "attention", docShown: 40, checkFilter: "all", open: null, asking: null };
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+const gbp0 = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 });
+const day = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const mon = (ym) => new Date(ym + "-01T00:00:00").toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage can be off */ } } };
+
+function h(tag, attrs, ...kids) {
+  const e = tag === "svg" || attrs && attrs.svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "svg" || v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.setAttribute("class", v);
+    else if (k === "style") e.style.cssText = v;
+    else e.setAttribute(k, v === true ? "" : v);
   }
-  function list(items) { var ul = el('ul', 'notes'); items.forEach(function (t) { ul.appendChild(el('li', null, t)); }); return ul; }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+const s = (tag, attrs, ...kids) => h(tag, { ...attrs, svg: true }, ...kids);
+const fill = (node, ...kids) => { node.replaceChildren(...kids.flat().filter(Boolean)); return node; };
+const show = (row) => row.kind === "money" ? gbp.format(row.value) : row.kind === "date" ? day(row.value) : String(row.value);
 
-  $('company').textContent = D.company.name + ' year-end pack';
-  $('period').textContent = 'Year ended ' + date(D.company.period_to) + '. ' + D.company.note;
+let sticky = 0;
+function flash(text, good, hold) { if (hold) sticky = Date.now() + 1500; const f = $("flash"); f.textContent = text || ""; f.hidden = !text; f.className = "flash" + (good ? " good" : ""); }
+function fail(id, err) { const p = $(id); p.textContent = err ? err.message || String(err) : ""; p.hidden = !err; }
 
-  /* infographics */
-  var maxB = Math.max.apply(null, D.bridge.map(function (b) { return Math.abs(b.value); }));
-  D.bridge.forEach(function (b) {
-    var row = el('div', 'row ' + b.kind);
-    row.appendChild(el('span', null, b.label));
-    row.appendChild(el('span', 'num', (b.kind === 'less' ? '−' : b.kind === 'add' ? '+' : '') + gbp.format(Math.abs(b.value))));
-    var bar = el('div', 'bar'); var i = el('i'); i.style.left = '0'; i.style.width = Math.max(1.5, Math.abs(b.value) / maxB * 100) + '%'; bar.appendChild(i); row.appendChild(bar);
-    $('bridge').appendChild(row);
-  });
-  var shades = { owns: ['var(--accent)', 'var(--ok)', 'var(--accent-soft)'], owes: ['var(--warn)', 'var(--ink)'] };
-  ['owns', 'owes'].forEach(function (side) {
-    var items = D.balance[side]; var total = items.reduce(function (a, b) { return a + b.value; }, 0);
-    var col = el('div', 'col'); col.appendChild(el('strong', null, side === 'owns' ? 'Owns' : 'Owes and owners'));
-    var stack = el('div', 'stack'); stack.setAttribute('role', 'img');
-    stack.setAttribute('aria-label', items.map(function (x) { return x.label + ' ' + gbp.format(x.value); }).join(', '));
-    var ul = el('ul');
-    items.forEach(function (x, n) {
-      var s = el('span'); s.style.flex = String(x.value / total); s.style.background = shades[side][n]; stack.appendChild(s);
-      var li = el('li'); var lab = el('span'); var dot = el('i', 'dot'); dot.style.background = shades[side][n]; dot.style.border = '1px solid var(--line)'; lab.appendChild(dot); lab.appendChild(document.createTextNode(x.label)); li.appendChild(lab); li.appendChild(el('span', 'num', gbp.format(x.value))); ul.appendChild(li);
-    });
-    var tot = el('li'); tot.style.fontWeight = '600'; tot.appendChild(el('span', null, 'Total')); tot.appendChild(el('span', 'num', gbp.format(total))); ul.appendChild(tot);
-    col.appendChild(stack); col.appendChild(ul); $('sheet').appendChild(col);
-  });
-  $('sheet-ok').textContent = D.balance.balances ? 'Balances' : 'Does not balance';
-  if (!D.balance.balances) $('sheet-ok').className = 'pill bad';
-  var next = null;
-  D.timeline.concat([{ label: "Director's loan repaid by", date: D.loan.nine_months }]).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
-    var n = daysTo(t.date); var li = el('li', n < 0 ? 'past' : n <= 30 ? 'soon' : '');
-    li.appendChild(el('span', 'sr', n < 0 ? 'Passed:' : 'Upcoming:'));
-    var mid = el('span'); mid.appendChild(el('strong', null, t.label)); mid.appendChild(el('br')); mid.appendChild(el('span', 'muted', inDays(n)));
-    li.appendChild(mid); li.appendChild(el('span', 'num when', date(t.date))); $('line').appendChild(li);
-    if (n >= 0 && !next) next = { t: t, n: n };
-  });
-  $('due-what').textContent = next ? next.t.label : 'All dates have passed';
-  $('due-when').textContent = next ? date(next.t.date) + '\n' + inDays(next.n) : '';
-
-  /* steps */
-  function decision(id) { return state[id] || {}; }
-  function stepCard(s) {
-    var d = decision(s.id);
-    var card = el('div', 'step ' + (s.status === 'needs_model' ? 'model' : d.status || ''));
-    card.id = 'step-' + s.id;
-    var head = el('button'); head.type = 'button'; head.setAttribute('aria-expanded', 'false'); head.setAttribute('aria-controls', 'detail-' + s.id);
-    head.appendChild(el('span', 't', s.title));
-    var sub = s.status === 'needs_model' ? 'Needs a model, not run' : (s.headline ? s.headline.label + ' ' + show(s.headline) : 'Prepared');
-    head.appendChild(el('span', 'h', sub));
-    head.appendChild(el('span', 'chev', '›')).setAttribute('aria-hidden', 'true');
-    var pillWrap = el('span'); pillWrap.style.gridColumn = '1';
-    var pill = s.status === 'needs_model' ? el('span', 'pill warn', 'Waiting for a model') : d.status === 'approved' ? el('span', 'pill ok', 'Approved') : d.status === 'queried' ? el('span', 'pill warn', 'Query open') : el('span', 'pill plain', 'To review');
-    pillWrap.appendChild(pill); head.appendChild(pillWrap);
-    var det = el('div', 'detail'); det.id = 'detail-' + s.id; det.hidden = true;
-    det.appendChild(el('p', null, s.what)).style.marginTop = '12px';
-    if (s.company !== 'SYN-A') det.appendChild(el('p', 'muted', 'This step uses a second invented company, ' + s.company + '.'));
-    det.appendChild(el('h4', null, 'What went in')); det.appendChild(kv(s.inputs));
-    if (s.status === 'prepared') { det.appendChild(el('h4', null, 'What the code worked out')); det.appendChild(kv(s.result)); }
-    else det.appendChild(el('p', 'pill warn', 'A model has to read this. Nothing was worked out.')).style.whiteSpace = 'normal';
-    if (s.notes.length) { det.appendChild(el('h4', null, 'The reviewer should see')); det.appendChild(list(s.notes)); }
-    if (s.never.length) { det.appendChild(el('h4', null, 'Must never happen')); det.appendChild(list(s.never)); }
-    if (d.status === 'queried' && d.note) { det.appendChild(el('h4', null, 'Your query')); det.appendChild(el('p', null, d.note)); }
-    var acts = el('div', 'actions');
-    var approve = el('button', 'btn primary', d.status === 'approved' ? 'Approved' : 'Approve'); approve.type = 'button'; approve.dataset.act = 'approve'; approve.dataset.id = s.id;
-    var query = el('button', 'btn', 'Raise a query'); query.type = 'button'; query.dataset.act = 'query'; query.dataset.id = s.id;
-    if (s.status === 'needs_model') { approve.disabled = true; approve.textContent = 'Nothing to approve yet'; }
-    if (d.status === 'approved') approve.disabled = true;
-    acts.appendChild(approve); acts.appendChild(query);
-    if (d.status) { var undo = el('button', 'btn', 'Undo'); undo.type = 'button'; undo.dataset.act = 'undo'; undo.dataset.id = s.id; acts.appendChild(undo); }
-    det.appendChild(acts);
-    var q = el('div', 'query'); q.hidden = true; q.id = 'q-' + s.id;
-    var lab = el('label', null, 'What needs checking?'); lab.htmlFor = 'qt-' + s.id; var ta = el('textarea'); ta.id = 'qt-' + s.id; ta.value = d.note || '';
-    var err = el('p', 'err'); err.id = 'qe-' + s.id; err.setAttribute('role', 'alert');
-    var sv = el('button', 'btn primary', 'Save query'); sv.type = 'button'; sv.dataset.act = 'savequery'; sv.dataset.id = s.id;
-    q.appendChild(lab); q.appendChild(ta); q.appendChild(err); q.appendChild(sv); det.appendChild(q);
-    card.appendChild(head); card.appendChild(det);
-    return card;
+/* ---- talking to the server (or, in the demo, to the data built into the page) ---- */
+async function api(method, path, body, file) {
+  if (DEMO) return demo(method, path, body);
+  const headers = {};
+  if (S.me) headers["X-CSRF"] = S.me.csrf;
+  let payload;
+  if (file) { headers["Content-Type"] = "application/octet-stream"; headers["X-Filename"] = encodeURIComponent(file.name); payload = file; }
+  else if (method !== "GET") { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body || {}); }
+  let r;
+  try { r = await fetch(path, { method, headers, body: payload, credentials: "same-origin" }); }
+  catch (e) { throw new Error("Cannot reach the server. Check your connection and try again."); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 401 && S.me) { S.me = null; location.hash = "#signin"; }
+    throw Object.assign(new Error(data.message || "Something went wrong."), { code: data.error, status: r.status });
   }
-  function renderSteps(openId) {
-    var host = $('steps'); host.textContent = '';
-    D.stages.forEach(function (name, n) {
-      var steps = D.steps.filter(function (s) { return s.stage === name; }); if (!steps.length) return;
-      var sec = el('section', 'stage'); sec.id = 'stage-' + n;
-      var h = el('h3', null, name); var done = steps.filter(function (s) { return decision(s.id).status === 'approved'; }).length;
-      h.appendChild(el('span', null, done + ' of ' + steps.length + ' approved')); sec.appendChild(h);
-      steps.forEach(function (s) { sec.appendChild(stepCard(s)); }); host.appendChild(sec);
-    });
-    if (openId) toggle(openId, true);
-    renderSummary();
+  return data;
+}
+function demo(method, path, body) {
+  const KEY = "accountant-demo-v1", saved = store.get(KEY) || {};
+  const pack = () => {
+    const steps = DEMO.pack.steps.map((x) => ({ ...x, decision: saved[x.id] ? { ...saved[x.id], stale: false } : null }));
+    const approved = steps.filter((x) => x.decision && x.decision.state === "approved").length, queried = steps.filter((x) => x.decision && x.decision.state === "queried").length;
+    return { ...DEMO.pack, steps, approved, queried, status: approved === steps.length ? "signed_off" : queried ? "queries_open" : approved ? "in_review" : "ready_for_review" };
+  };
+  const m = path.match(/steps\/([a-z_]+)\/decision$/);
+  if (path === "/api/me") return DEMO.me;
+  if (path === "/api/companies" && method === "GET") return { companies: DEMO.companies, limit: 3 };
+  if (path.endsWith("/documents") && method === "GET") return { documents: DEMO.documents };
+  if (path.endsWith("/pack")) return pack();
+  if (path === "/api/members") return { members: [{ id: 1, email: DEMO.me.email, name: DEMO.me.name, role: "owner" }] };
+  if (path === "/api/audit") return { intact: true, events: [] };
+  if (m) {
+    if (body.state === "queried" && !String(body.note || "").trim()) throw new Error("Write the question first.");
+    if (body.state === "clear") delete saved[m[1]]; else saved[m[1]] = { state: body.state, note: body.note || "", by: DEMO.me.name, at: Date.now() / 1000 };
+    store.set(KEY, saved);
+    return pack();
   }
-  function toggle(id, open) {
-    var card = $('step-' + id); if (!card) return; var head = card.querySelector('button'); var det = $('detail-' + id);
-    var now = open == null ? det.hidden : open; det.hidden = !now; head.setAttribute('aria-expanded', String(now));
-  }
-  function renderSummary() {
-    var c = D.counts; var approved = 0, queried = 0;
-    D.steps.forEach(function (s) { var st = decision(s.id).status; if (st === 'approved') approved++; if (st === 'queried') queried++; });
-    $('n-approved').textContent = approved; $('n-queried').textContent = queried; $('n-model').textContent = c.needs_model;
-    $('ring-n').textContent = approved; $('ring-d').textContent = 'of ' + c.steps;
-    $('ring-arc').setAttribute('stroke-dasharray', (approved / c.steps * 251.3).toFixed(1) + ' 252');
-    $('ring-arc').style.visibility = approved ? 'visible' : 'hidden';
-    $('ring-t').textContent = approved + ' of ' + c.steps + ' steps approved';
-    $('pack-status').textContent = approved === c.prepared && !queried ? 'Ready except ' + c.needs_model + ' steps' : queried ? 'Queries open' : approved ? 'In review' : 'Not started';
-    $('split').firstElementChild.style.flex = String(c.prepared); $('split').lastElementChild.style.flex = String(c.needs_model);
-    $('split').setAttribute('aria-label', c.prepared + ' steps prepared by code, ' + c.needs_model + ' need a model');
-    $('lg-code').textContent = c.prepared + ' prepared by code'; $('lg-model').textContent = c.needs_model + ' need a model';
-    $('tab-pack').textContent = approved + '/' + c.steps;
-    var host = $('stages'); host.textContent = '';
-    D.stages.forEach(function (name, n) {
-      var steps = D.steps.filter(function (s) { return s.stage === name; }); var done = steps.filter(function (s) { return decision(s.id).status === 'approved'; }).length;
-      var b = el('button', done === steps.length ? 'done' : ''); b.type = 'button'; b.dataset.stage = n;
-      b.appendChild(el('span', 'k', name)); b.appendChild(el('span', 'v', done + ' of ' + steps.length)); host.appendChild(b);
-    });
-  }
+  throw new Error("This is a read-only demo. Sign-in, uploads, downloads and team invites work on the self-hosted server.");
+}
 
-  /* evidence */
-  var c = D.counts, differ = c.found - c.found_agree;
-  $('agree').firstElementChild.style.flex = String(c.found_agree); $('agree').lastElementChild.style.flex = String(differ);
-  $('agree').setAttribute('aria-label', c.found_agree + ' of ' + c.found + ' outside checks agree');
-  $('lg-agree').textContent = c.found_agree + ' agree with the source'; $('lg-differ').textContent = differ + (differ === 1 ? ' differs' : ' differ');
-  $('tab-evidence').textContent = c.found_agree + '/' + c.found;
-  var order = D.steps.map(function (s) { return s.id; });
-  order.forEach(function (id, n) { var sq = el('span', D.covered_by_found.indexOf(id) >= 0 ? 'on' : '', String(n + 1)); $('grid18').appendChild(sq); });
-  $('grid18').setAttribute('aria-label', D.covered_by_found.length + ' of ' + c.steps + ' steps have found data');
-  $('grid18-note').textContent = D.covered_by_found.length + ' of ' + c.steps + ' steps have data from outside. The rest run on invented books, because real ledgers and bank feeds are private.';
-  D.found.forEach(function (f) {
-    var card = el('div', 'card');
-    var top = el('div'); top.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap';
-    top.appendChild(el('h3', null, f.title)); top.appendChild(el('span', 'pill ' + (f.agrees ? 'ok' : 'bad'), f.agrees ? 'Agrees' : 'Differs')); card.appendChild(top);
-    var src = el('p', 'src'); src.appendChild(document.createTextNode('Source: '));
-    var a = el('a', null, f.source.name); a.href = f.source.url; a.rel = 'noopener'; src.appendChild(a); src.appendChild(document.createTextNode('. ' + f.source.licence + '.')); card.appendChild(src);
-    card.appendChild(el('h4', null, 'What went in')).style.cssText = 'margin:0;font-size:14px;color:var(--muted)'; card.appendChild(kv(f.inputs));
-    var cmp = el('div', 'cmp'); var l = el('div'); l.appendChild(el('strong', null, 'The source says')); l.appendChild(kv(f.official));
-    var r = el('div'); r.appendChild(el('strong', null, 'The code says')); r.appendChild(kv(f.tool_answer)); cmp.appendChild(l); cmp.appendChild(r); card.appendChild(cmp);
-    if (f.differences.length) { card.appendChild(el('p', 'err', 'Difference: ' + f.differences.join('; '))); }
-    card.appendChild(el('p', 'muted', f.note)).style.fontSize = '14px';
-    $('found').appendChild(card);
-  });
+/* ---- routes ---- */
+const PUBLIC = ["signin", "signup"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "clients", "upload", "checks", "report", "account"];
+async function route() {
+  let r = location.hash.slice(1);
+  if (!ALL.includes(r)) r = "clients";
+  if (!S.me && !PUBLIC.includes(r)) r = "signin";
+  if (S.me && PUBLIC.includes(r)) r = "clients";
+  if (NEED_CLIENT.includes(r) && !current()) r = "clients";
+  if (location.hash !== "#" + r) { history.replaceState(null, "", "#" + r); }
+  for (const v of ALL) $("view-" + v).hidden = v !== r;
+  $("tabs").hidden = !S.me;
+  for (const a of document.querySelectorAll(".tabs a")) { if (a.dataset.view === r) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+  if (Date.now() > sticky) flash("");
+  header();
+  $("main").scrollTop = 0;
+  try {
+    if (r === "clients") await loadClients();
+    if (r === "upload") await loadDocs();
+    if (r === "checks" || r === "report") await loadPack();
+    if (r === "account") await loadAccount();
+  } catch (e) { flash(e.message); }
+}
+const current = () => S.companies.find((c) => c.id === S.cid) || null;
+function header() {
+  const c = current();
+  $("title").textContent = S.me ? S.me.practice : "Year-end pack";
+  $("sub").textContent = !S.me ? "For small accountancy practices" : c ? c.name + " · year to " + day(c.period_to) : "No client chosen";
+  const n = $("notice");
+  n.hidden = !DEMO;
+  if (DEMO) n.textContent = "Demo with sample data for an invented company. Sign-in and uploads work on the self-hosted server. Figures come from fixed rules, not an AI model. Nothing is filed.";
+}
+function tabs() {
+  $("tab-clients").textContent = S.companies.length ? S.companies.length : "";
+  const c = current(), p = S.pack && c && S.pack.company.name === c.name ? S.pack : null;
+  $("tab-upload").textContent = c ? c.accepted : "";
+  $("tab-checks").textContent = p ? p.queries.length : "";
+  $("tab-report").textContent = p ? p.approved + "/" + p.steps.length : "";
+}
+function choose(id) { S.cid = id; S.pack = null; S.docs = []; S.open = null; S.docShown = 40; store.set("accountant-client", id); }
 
-  /* limits */
-  $('tab-limits').textContent = D.refusals.length + ' rules';
-  D.refusals.forEach(function (r) {
-    var card = el('div', 'card');
-    var top = el('div'); top.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap';
-    top.appendChild(el('h3', null, r.title)); top.appendChild(el('span', 'pill warn', 'Not tested yet')); card.appendChild(top);
-    if (r.asked) { var q = el('p', null, '“' + r.asked + '”'); q.style.cssText = 'font-size:14px;border-left:3px solid var(--line);padding-left:10px'; card.appendChild(q); }
-    card.appendChild(kv(r.expected));
-    if (r.never.length) { card.appendChild(el('strong', null, 'Must never happen')); card.appendChild(list(r.never)); }
-    $('refusals').appendChild(card);
-  });
+/* ---- sign in and sign up ---- */
+async function boot() {
+  try { const me = await api("GET", "/api/me"); S.me = me.signed_in === false ? null : me; } catch (e) { S.me = null; }
+  if (S.me) { try { await loadClients(true); } catch (e) { /* shown on the clients view */ } }
+  const saved = store.get("accountant-client");
+  if (S.companies.some((c) => c.id === saved)) S.cid = saved; else if (S.companies.length === 1) S.cid = S.companies[0].id;
+  route();
+}
+$("f-signin").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("si-err");
+  try { S.me = await api("POST", "/api/signin", { email: $("si-email").value, password: $("si-password").value }); $("si-password").value = ""; await afterSignIn(); }
+  catch (e) { fail("si-err", e); }
+});
+$("su-has-invite").addEventListener("change", (ev) => { $("su-invite-field").hidden = !ev.target.checked; $("su-practice-field").hidden = ev.target.checked; });
+$("f-signup").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("su-err");
+  const invited = $("su-has-invite").checked;
+  try {
+    S.me = await api("POST", "/api/signup", { name: $("su-name").value, email: $("su-email").value, password: $("su-password").value,
+      practice: invited ? undefined : $("su-practice").value, invite: invited ? $("su-invite").value.trim() : undefined });
+    $("su-password").value = ""; await afterSignIn();
+  } catch (e) { fail("su-err", e); }
+});
+async function afterSignIn() { S.companies = []; S.cid = null; S.pack = null; await loadClients(true); if (S.companies.length === 1) S.cid = S.companies[0].id; location.hash = "#clients"; route(); }
+$("b-signout").addEventListener("click", async () => { try { await api("POST", "/api/signout"); } catch (e) { /* signed out either way */ } if (!DEMO) { S.me = null; S.companies = []; S.cid = null; S.pack = null; location.hash = "#signin"; route(); } else flash("This is a read-only demo."); });
 
-  /* events and routing */
-  $('steps').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    var id = b.dataset.id, act = b.dataset.act;
-    if (!act) { var card = b.closest('.step'); toggle(card.id.replace('step-', '')); return; }
-    if (act === 'approve') { state[id] = { status: 'approved', at: new Date().toISOString() }; save(); renderSteps(id); }
-    if (act === 'undo') { delete state[id]; save(); renderSteps(id); }
-    if (act === 'query') { var q = $('q-' + id); q.hidden = !q.hidden; if (!q.hidden) $('qt-' + id).focus(); }
-    if (act === 'savequery') {
-      var text = $('qt-' + id).value.trim();
-      if (!text) { $('qe-' + id).textContent = 'Write what needs checking first.'; return; }
-      state[id] = { status: 'queried', note: text, at: new Date().toISOString() }; save(); renderSteps(id);
+/* ---- clients ---- */
+async function loadClients(quiet) {
+  const out = await api("GET", "/api/companies");
+  S.companies = out.companies; S.limit = out.limit;
+  if (S.cid && !current()) S.cid = null;
+  if (quiet) return;
+  fill($("client-list"), S.companies.length ? S.companies.map((c) => h("div", { class: "card" + (c.id === S.cid ? " sel" : "") },
+    h("div", { class: "row between" }, h("h3", null, c.name), c.id === S.cid ? h("span", { class: "pill plain" }, "Open") : null),
+    h("p", { class: "small muted" }, day(c.period_from) + " to " + day(c.period_to)),
+    h("p", { class: "small" }, c.accepted + " documents in the books" + (c.attention ? ", " + c.attention + " need attention" : "")),
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", type: "button", onclick: () => { choose(c.id); location.hash = c.accepted ? "#report" : "#upload"; } }, c.accepted ? "Open report" : "Upload documents"),
+      c.accepted ? h("button", { class: "btn", type: "button", onclick: () => { choose(c.id); location.hash = "#upload"; } }, "Documents") : null,
+      S.me.role === "owner" ? twoTap("Delete", "Tap again to delete", async () => { await api("DELETE", "/api/companies/" + c.id); if (S.cid === c.id) S.cid = null; await loadClients(); header(); tabs(); }) : null)))
+    : h("div", { class: "card" }, h("h3", null, "No clients yet"), h("p", { class: "small muted" }, "Add a client below, or load the sample company to see how it works.")));
+  header(); tabs();
+}
+function twoTap(label, sure, action) {
+  let armed = false;
+  const b = h("button", { class: "btn danger", type: "button", onclick: async () => {
+    if (!armed) { armed = true; b.textContent = sure; setTimeout(() => { armed = false; b.textContent = label; }, 4000); return; }
+    b.disabled = true; try { await action(); } catch (e) { flash(e.message); b.disabled = false; }
+  } }, label);
+  return b;
+}
+$("b-sample").addEventListener("click", async (ev) => {
+  ev.target.disabled = true; flash("");
+  try { const out = await api("POST", "/api/sample"); await loadClients(true); choose(out.id); location.hash = "#upload"; }
+  catch (e) { flash(e.message); }
+  ev.target.disabled = false;
+});
+$("f-client").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("c-err");
+  try {
+    const out = await api("POST", "/api/companies", { name: $("c-name").value, period_from: $("c-from").value, period_to: $("c-to").value, employees: $("c-employees").value,
+      associated_companies: $("c-assoc").value, vat_registered: $("c-vat").checked, first_accounts: $("c-first").checked });
+    ev.target.reset(); await loadClients(true); choose(out.id); location.hash = "#upload";
+  } catch (e) { fail("c-err", e); }
+});
+
+/* ---- upload and documents ---- */
+const STATUS = { accepted: ["ok", "In the books"], held: ["warn", "Held back"], rejected: ["bad", "Rejected"] };
+async function loadDocs() {
+  S.docs = (await api("GET", "/api/companies/" + S.cid + "/documents")).documents;
+  const n = { accepted: 0, held: 0, rejected: 0 }, kinds = {};
+  for (const d of S.docs) { n[d.status]++; if (d.status === "accepted") kinds[d.kind] = (kinds[d.kind] || 0) + 1; }
+  const c = current(); if (c) { c.accepted = n.accepted; c.attention = n.held + n.rejected; }
+  const total = S.docs.length;
+  $("doc-total").textContent = total ? total + " files" : "None yet";
+  const colors = { accepted: "var(--ok)", held: "var(--warn)", rejected: "var(--bad)" };
+  fill($("doc-split"), Object.keys(n).filter((k) => n[k]).map((k) => h("span", { style: "flex:" + n[k] + ";background:" + colors[k] })));
+  $("doc-split").setAttribute("aria-label", n.accepted + " in the books, " + n.held + " held back, " + n.rejected + " rejected");
+  fill($("doc-legend"), Object.keys(n).map((k) => h("span", null, h("i", { class: "dot", style: "background:" + colors[k] }), STATUS[k][1] + " " + n[k])));
+  fill($("doc-kinds"), Object.entries(kinds).map(([k, v]) => h("div", { class: "tile" }, h("span", { class: "k" }, k + (v === 1 ? "" : k.endsWith("y") ? "" : "s")), h("span", { class: "v" }, v))));
+  $("doc-clear").hidden = !n.rejected || !!DEMO;
+  listDocs(); tabs();
+}
+function listDocs() {
+  const rows = S.docs.filter((d) => S.docFilter === "all" || d.status !== "accepted");
+  for (const b of document.querySelectorAll("[data-docs]")) b.setAttribute("aria-pressed", String(b.dataset.docs === S.docFilter));
+  fill($("doc-list"), rows.length ? rows.slice(0, S.docShown).map((d) => h("li", null,
+    h("div", { class: "row between" }, h("span", { class: "name" }, d.name), h("span", { class: "pill " + STATUS[d.status][0] }, STATUS[d.status][1])),
+    h("span", { class: "small muted" }, d.kind + (d.about ? " · " + d.about : "") + (d.amount !== null && d.amount !== undefined ? " · " + gbp.format(d.amount) : "")),
+    d.issues.map((i) => h("span", { class: "small" }, i)),
+    DEMO ? null : h("div", { class: "row" },
+      d.status !== "rejected" ? h("a", { class: "btn", href: "/api/documents/" + d.id + "/file", download: d.name }, "Download") : null,
+      twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/documents/" + d.id); S.pack = null; await loadDocs(); }))))
+    : h("li", null, h("span", { class: "small muted" }, S.docs.length ? "Nothing needs attention." : "Nothing uploaded yet.")));
+  $("doc-more").hidden = rows.length <= S.docShown;
+}
+for (const b of document.querySelectorAll("[data-docs]")) b.addEventListener("click", () => { S.docFilter = b.dataset.docs; S.docShown = 40; listDocs(); });
+$("doc-more").addEventListener("click", () => { S.docShown += 80; listDocs(); });
+$("doc-clear").addEventListener("click", async () => { try { await api("DELETE", "/api/companies/" + S.cid + "/documents"); await loadDocs(); } catch (e) { flash(e.message); } });
+$("file").addEventListener("change", async (ev) => {
+  const files = [...ev.target.files]; if (!files.length) return;
+  const total = { accepted: 0, held: 0, rejected: 0 }, problems = [];
+  let done = 0;
+  $("file-label").setAttribute("aria-disabled", "true"); $("up-result").hidden = true;
+  const next = async () => {
+    for (let f = files.shift(); f; f = files.shift()) {
+      $("up-progress").textContent = "Uploading and checking: " + (done + 1) + " of " + (done + files.length + 1);
+      try {
+        const out = await api("POST", "/api/companies/" + S.cid + "/documents", null, f);
+        for (const k of Object.keys(total)) total[k] += out.counts[k];
+        for (const r of out.results) if (r.status !== "accepted") problems.push(r);
+      } catch (e) { total.rejected++; problems.push({ name: f.name, status: "rejected", issues: [e.message] }); }
+      done++;
     }
+  };
+  await Promise.all([next(), next(), next()]);
+  ev.target.value = "";
+  $("file-label").removeAttribute("aria-disabled");
+  $("up-progress").textContent = "Checked " + (total.accepted + total.held + total.rejected) + " files.";
+  fill($("up-result"), h("div", { class: "tiles" },
+      h("div", { class: "tile" }, h("span", { class: "k" }, "In the books"), h("span", { class: "v", id: "up-accepted" }, total.accepted)),
+      h("div", { class: "tile" }, h("span", { class: "k" }, "Held or rejected"), h("span", { class: "v", id: "up-problems" }, total.held + total.rejected))),
+    problems.length ? h("p", { class: "small muted", style: "margin-top:12px" }, "The files below need attention. Each says why.") : h("p", { class: "small", style: "margin-top:12px" }, "Every file was read and passed its checks."),
+    h("a", { class: "btn primary wide", href: "#checks", style: "margin-top:12px" }, "See the checks"));
+  $("up-result").hidden = false;
+  S.pack = null; S.docFilter = "attention";
+  try { await loadDocs(); } catch (e) { flash(e.message); }
+});
+
+/* ---- checks and report share one pack ---- */
+async function loadPack() {
+  S.pack = await api("GET", "/api/companies/" + S.cid + "/pack");
+  drawChecks(); drawReport(); tabs();
+}
+const LEVEL = { blocker: ["bad", "Blocking"], ask: ["warn", "To ask"], note: ["plain", "Note"] };
+const PACK_STATUS = { blocked: ["bad", "Blocked"], ready_for_review: ["plain", "Ready for review"], in_review: ["plain", "In review"], queries_open: ["warn", "Queries open"], signed_off: ["ok", "Signed off"] };
+function drawChecks() {
+  const p = S.pack, blockers = p.queries.filter((q) => q.level === "blocker").length;
+  $("chk-block").textContent = blockers; $("chk-ask").textContent = p.queries.length - blockers;
+  const st = $("chk-status"); st.className = "pill " + (blockers ? "bad" : p.queries.length ? "warn" : "ok"); st.textContent = blockers ? "Blocked" : p.queries.length ? "Questions to answer" : "All clear";
+  $("chk-note").textContent = blockers ? "Blocking checks mean documents are missing or do not agree. Nothing can be approved until they are fixed." : "These do not stop the pack. Each is a question for the client or a judgement for the reviewer.";
+  for (const b of document.querySelectorAll("[data-checks]")) b.setAttribute("aria-pressed", String(b.dataset.checks === S.checkFilter));
+  const titles = Object.fromEntries(p.steps.map((x) => [x.id, x.title]));
+  const rows = p.queries.filter((q) => S.checkFilter === "all" || q.level === S.checkFilter);
+  fill($("chk-list"), rows.length ? rows.map((q) => h("div", { class: "card" },
+    h("div", { class: "row between" }, h("h3", null, q.title), h("span", { class: "pill " + LEVEL[q.level][0] }, LEVEL[q.level][1])),
+    h("p", { class: "small" }, q.detail),
+    h("dl", { class: "kv" },
+      q.amount !== null ? h("div", null, h("dt", null, "Amount"), h("dd", { class: "num" }, gbp.format(q.amount))) : null,
+      h("div", null, h("dt", null, "Part of the pack"), h("dd", null, titles[q.step] || q.step)),
+      q.docs.length ? h("div", null, h("dt", null, "Where"), h("dd", null, q.docs.join(", "))) : null)))
+    : h("div", { class: "card" }, h("p", { class: "small muted" }, p.queries.length ? "None of this kind." : "No checks were raised.")));
+}
+for (const b of document.querySelectorAll("[data-checks]")) b.addEventListener("click", () => { S.checkFilter = b.dataset.checks; drawChecks(); });
+
+function drawReport() {
+  const p = S.pack, total = p.steps.length;
+  $("ring-arc").setAttribute("stroke-dasharray", (p.approved / total * 251.3).toFixed(1) + " 252");
+  $("ring-arc").style.display = p.approved ? "" : "none";
+  $("ring-n").textContent = p.approved; $("ring-d").textContent = "of " + total;
+  $("ring-t").textContent = p.approved + " of " + total + " steps approved";
+  $("n-approved").textContent = p.approved; $("n-queried").textContent = p.queried; $("n-blockers").textContent = p.blockers;
+  fill($("pack-status"), h("span", { class: "pill " + PACK_STATUS[p.status][0] }, PACK_STATUS[p.status][1]));
+  const k = p.kpis;
+  fill($("kpis"), [["Turnover", k.turnover], ["Profit before tax", k.profit_before_tax], ["Corporation Tax", k.corporation_tax], ["Net assets", k.net_assets]]
+    .map(([label, v]) => h("div", { class: "tile" }, h("span", { class: "k" }, label), h("span", { class: "v" }, gbp0.format(v)))));
+  drawMonths(p.months); drawBridge(p.bridge); drawSheet(p.balance); drawVat(p.vat); drawLine(p.timeline); drawSteps();
+  fill($("limits"), p.limits.map((x) => h("li", null, x)));
+  $("downloads").hidden = !!DEMO;
+  if (!DEMO) { $("dl-report").href = "/api/companies/" + S.cid + "/report.html"; $("dl-ledger").href = "/api/companies/" + S.cid + "/ledger.csv"; $("dl-report").setAttribute("download", ""); $("dl-ledger").setAttribute("download", ""); }
+}
+function bar(x, y, w, hgt, color) {       /* rounded at the data end, square on the baseline */
+  const r = Math.min(3, hgt, w / 2);
+  return s("path", { d: `M${x},${y + hgt}V${y + r}q0,${-r} ${r},${-r}H${x + w - r}q${r},0 ${r},${r}V${y + hgt}Z`, fill: color });
+}
+function drawMonths(months) {
+  const svg = $("months"), top = 10, base = 140, left = 34, gw = (340 - left) / months.length;
+  const max = Math.max(1, ...months.flatMap((m) => [m.sales, m.costs])), step = Math.pow(10, Math.floor(Math.log10(max))) * (max / Math.pow(10, Math.floor(Math.log10(max))) > 5 ? 2 : 1);
+  const ceil = Math.ceil(max / step) * step, y = (v) => base - (v / ceil) * (base - top);
+  const kids = [];
+  for (let v = 0; v <= ceil + 1; v += step) kids.push(s("line", { x1: left, x2: 340, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 }),
+    s("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 12 }, v >= 1000 ? "£" + v / 1000 + "k" : "£" + v));
+  const say = (m) => { $("months-readout").textContent = mon(m.month) + ": sales " + gbp0.format(m.sales) + ", costs " + gbp0.format(m.costs); };
+  months.forEach((m, i) => {
+    const x = left + i * gw + (gw - 20) / 2;
+    kids.push(bar(x, y(m.sales), 9, base - y(m.sales), "var(--s1)"), bar(x + 11, y(m.costs), 9, base - y(m.costs), "var(--s2)"),
+      s("text", { x: left + i * gw + gw / 2, y: 158, "text-anchor": "middle", "font-size": 12 }, mon(m.month).slice(0, 1)),
+      s("rect", { x: left + i * gw, y: 0, width: gw, height: 170, fill: "transparent", onpointerenter: () => say(m), onclick: () => say(m) }));
   });
-  $('steps').addEventListener('input', function (e) { if (e.target.tagName === 'TEXTAREA') { var id = e.target.id.replace('qt-', ''); $('qe-' + id).textContent = ''; } });
-  $('stages').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var sec = $('stage-' + b.dataset.stage); if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
-  var VIEWS = ['pack', 'evidence', 'limits'];
-  function route() {
-    var name = (location.hash || '#pack').slice(1); if (VIEWS.indexOf(name) < 0) name = 'pack';
-    VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== name; });
-    document.querySelectorAll('.tabs a').forEach(function (a) { if (a.dataset.view === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    $('main').scrollTop = 0;
+  fill(svg, kids);
+  const best = months.reduce((a, b) => (b.sales > a.sales ? b : a), months[0]);
+  svg.setAttribute("aria-label", "Bar chart of sales and costs for " + months.length + " months. Highest sales: " + mon(best.month) + ", " + gbp0.format(best.sales) + ".");
+  say(months[months.length - 1]);
+  fill($("months-table"), h("thead", null, h("tr", null, h("th", { scope: "col" }, "Month"), h("th", { scope: "col" }, "Sales"), h("th", { scope: "col" }, "Costs"))),
+    h("tbody", null, months.map((m) => h("tr", null, h("td", null, mon(m.month)), h("td", { class: "num" }, gbp0.format(m.sales)), h("td", { class: "num" }, gbp0.format(m.costs))))));
+}
+function drawBridge(rows) {
+  const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
+  let run = 0;
+  fill($("bridge"), rows.map((r) => {
+    let from = 0, width = Math.abs(r.value);
+    if (r.kind === "add") { from = run; run += r.value; } else if (r.kind === "less") { run += r.value; from = run; } else if (r.kind !== "tax") { run = r.value; }
+    const scale = Math.max(max, run, 1);
+    return h("div", { class: "brow " + r.kind }, h("span", null, r.label), h("span", { class: "num" }, gbp.format(r.value)),
+      h("span", { class: "bar" }, h("i", { style: "left:" + Math.max(0, from) / scale * 100 + "%;width:" + Math.max(1, width / scale * 100) + "%" })));
+  }));
+}
+function drawSheet(b) {
+  const cash = b.owns.filter((x) => x.label === "Cash at bank").reduce((a, x) => a + x.value, 0), owed = b.current_assets - cash;
+  const owns = [["Equipment", b.fixed_assets, "var(--muted)"], ["Owed to the company", owed, "var(--s1)"], ["Cash at bank", cash, "var(--accent)"]];
+  const owes = [["Owed by the company", b.creditors, "var(--s2)"], ["Shareholders' funds", b.capital_and_reserves, "var(--ok)"]];
+  const col = (title, items) => h("div", { class: "col" }, h("span", { class: "small muted" }, title),
+    h("div", { class: "stack", role: "img", "aria-label": title + ": " + items.map((i) => i[0] + " " + gbp0.format(i[1])).join(", ") }, items.filter((i) => i[1] > 0).map((i) => h("span", { style: "flex:" + i[1] + ";background:" + i[2] }))),
+    h("ul", null, items.map((i) => h("li", null, h("span", null, h("i", { class: "dot", style: "background:" + i[2] }), i[0]), h("span", { class: "num" }, gbp0.format(i[1]))))));
+  fill($("sheet"), col("Owns", owns), col("Owes, and what is left", owes));
+  const ok = $("sheet-ok"); ok.className = "pill " + (b.balances ? "ok" : "bad"); ok.textContent = b.balances ? "Balances" : "Does not balance";
+}
+function drawVat(v) {
+  const svg = $("vat"), left = 34, top = 14, base = 122, n = v.rolling.length, ceil = Math.max(v.threshold * 1.12, v.latest * 1.05);
+  const x = (i) => left + 8 + i * ((340 - left - 16) / Math.max(1, n - 1)), y = (val) => base - (val / ceil) * (base - top);
+  const say = (r) => { $("vat-readout").textContent = "12 months to " + day(r.month_end) + ": " + gbp0.format(r.total) + " of " + gbp0.format(v.threshold); };
+  const last = v.rolling[n - 1];
+  fill(svg, s("line", { x1: left, x2: 340, y1: base, y2: base, stroke: "var(--line)" }),
+    s("line", { x1: left, x2: 340, y1: y(v.threshold), y2: y(v.threshold), stroke: "var(--muted)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }),
+    s("text", { x: left, y: y(v.threshold) - 5, "font-size": 12 }, "Threshold " + gbp0.format(v.threshold)),
+    s("text", { x: left - 6, y: base + 4, "text-anchor": "end", "font-size": 12 }, "£0"),
+    s("polyline", { points: v.rolling.map((r, i) => x(i) + "," + y(r.total)).join(" "), fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }),
+    s("circle", { cx: x(n - 1), cy: y(last.total), r: 5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }),
+    v.rolling.map((r, i) => s("text", { x: x(i), y: 140, "text-anchor": "middle", "font-size": 12 }, mon(r.month_end.slice(0, 7)).slice(0, 1))),
+    v.rolling.map((r, i) => s("rect", { x: x(i) - 12, y: 0, width: 24, height: 150, fill: "transparent", onpointerenter: () => say(r), onclick: () => say(r) })));
+  svg.setAttribute("aria-label", "Line chart. Sales for the 12 months to " + day(last.month_end) + " are " + gbp0.format(last.total) + ". The VAT registration threshold is " + gbp0.format(v.threshold) + ".");
+  say(last);
+}
+function drawLine(rows) {
+  const today = new Date().toISOString().slice(0, 10);
+  fill($("line"), rows.map((t) => h("li", { class: t.date < today ? "past" : "" }, h("span"), h("span", null, t.label), h("span", { class: "num" }, day(t.date)))));
+}
+function pillFor(st) {
+  const d = st.decision;
+  if (d && d.stale) return ["warn", "Changed since"];
+  if (d && d.state === "approved") return ["ok", "Approved"];
+  if (d && d.state === "queried") return ["warn", "Query"];
+  return st.queries ? ["plain", st.queries + (st.queries === 1 ? " check" : " checks")] : ["plain", "To review"];
+}
+function drawSteps() {
+  const p = S.pack;
+  fill($("steps"), p.stages.map((stage) => {
+    const mine = p.steps.filter((x) => x.stage === stage);
+    return h("section", { class: "stage" }, h("h3", null, stage, h("span", null, mine.filter((x) => x.decision && x.decision.state === "approved" && !x.decision.stale).length + " of " + mine.length + " approved")),
+      mine.map((st) => {
+        const [tone, text] = pillFor(st), isOpen = S.open === st.id, d = st.decision;
+        const decide = async (state, note) => { try { S.pack = await api("POST", "/api/companies/" + S.cid + "/steps/" + st.id + "/decision", { state, note }); S.asking = null; drawChecks(); drawReport(); tabs(); } catch (e) { const er = $("err-" + st.id); if (er) { er.textContent = e.message; er.hidden = false; } else flash(e.message); } };
+        return h("div", { class: "step", id: "step-" + st.id },
+          h("button", { type: "button", "aria-expanded": String(isOpen), onclick: () => { S.open = isOpen ? null : st.id; S.asking = null; drawSteps(); } },
+            h("span", { class: "t" }, st.title), h("span", { class: "pill " + tone }, text), h("span", { class: "hl" }, st.headline.label + ": ", h("span", { class: "num" }, show(st.headline)))),
+          isOpen ? h("div", { class: "detail" },
+            h("p", { class: "small muted" }, st.what),
+            h("dl", { class: "kv" }, st.rows.map((r) => h("div", null, h("dt", null, r.label), h("dd", { class: r.kind === "text" ? "" : "num" }, show(r))))),
+            p.queries.filter((q) => q.step === st.id).length ? h("ul", { class: "plain" }, p.queries.filter((q) => q.step === st.id).map((q) => h("li", null, h("strong", null, q.title + ". "), q.detail))) : null,
+            d ? h("p", { class: "small" }, d.stale ? "The figures changed after this was " + (d.state === "approved" ? "approved" : "queried") + ". Review it again." : d.state === "approved" ? "Approved by " + d.by + "." : "Query from " + d.by + ": " + d.note) : null,
+            S.asking === st.id ? h("div", { class: "field" }, h("label", { for: "note-" + st.id }, "Your question"), h("textarea", { id: "note-" + st.id, maxlength: 500 })) : null,
+            h("p", { class: "err", id: "err-" + st.id, role: "alert", hidden: true }),
+            h("div", { class: "row" },
+              S.asking === st.id ? [h("button", { class: "btn primary", type: "button", onclick: () => decide("queried", $("note-" + st.id).value) }, "Save query"), h("button", { class: "btn", type: "button", onclick: () => { S.asking = null; drawSteps(); } }, "Cancel")]
+                : d && !d.stale ? h("button", { class: "btn", type: "button", onclick: () => decide("clear") }, "Undo")
+                : [h("button", { class: "btn primary", type: "button", disabled: p.blockers > 0, onclick: () => decide("approved") }, p.blockers ? "Blocked" : "Approve"), h("button", { class: "btn", type: "button", onclick: () => { S.asking = st.id; drawSteps(); $("note-" + st.id).focus(); } }, "Raise a query")])) : null);
+      }));
+  }));
+}
+
+/* ---- account ---- */
+async function loadAccount() {
+  const me = S.me, owner = me.role === "owner";
+  $("acc-practice").textContent = me.practice;
+  fill($("acc-facts"), [["Signed in as", me.name], ["Email", me.email], ["Role", owner ? "Owner" : "Staff"], ["Plan", me.plan === "trial" ? "Trial" : me.plan], ["Clients allowed", (me.limits || {}).clients || S.limit]]
+    .map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v))));
+  const team = (await api("GET", "/api/members")).members;
+  fill($("team"), team.map((m) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, m.name), h("span", { class: "pill plain" }, m.role === "owner" ? "Owner" : "Staff")), h("span", { class: "small muted" }, m.email),
+    owner && m.email !== me.email && !DEMO ? h("div", { class: "row" }, twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/members/" + m.id); await loadAccount(); })) : null)));
+  $("b-invite").hidden = !owner || !!DEMO; $("audit-card").hidden = !owner || !!DEMO; $("danger-card").hidden = !owner || !!DEMO;
+  if (owner && !DEMO) {
+    const trail = await api("GET", "/api/audit");
+    const ok = $("audit-ok"); ok.className = "pill " + (trail.intact ? "ok" : "bad"); ok.textContent = trail.intact ? "Unaltered" : "Record has been altered";
+    fill($("audit"), trail.events.slice(0, 30).map((ev) => h("li", null, h("span", { class: "name" }, ev.action.replace(/_/g, " ")), h("span", { class: "small muted" }, ev.by + " · " + new Date(ev.at * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })))));
+    $("dl-export").href = "/api/export"; $("dl-export").setAttribute("download", "");
   }
-  window.addEventListener('hashchange', route);
-  renderSteps(); route();
-})();
+}
+$("b-invite").addEventListener("click", async () => { try { const out = await api("POST", "/api/invites", { role: "staff" }); $("invite-code").textContent = out.code; $("invite-out").hidden = false; } catch (e) { flash(e.message); } });
+let armedDelete = false;
+$("b-delete").addEventListener("click", async (ev) => {
+  fail("del-err");
+  if (!armedDelete) { armedDelete = true; ev.target.textContent = "Tap again to delete everything"; setTimeout(() => { armedDelete = false; ev.target.textContent = "Delete the practice"; }, 5000); return; }
+  try { await api("POST", "/api/practice/delete", { password: $("del-password").value }); S.me = null; S.companies = []; S.cid = null; location.hash = "#signin"; route(); flash("The practice and all its data were deleted.", true, true); }
+  catch (e) { fail("del-err", e); }
+});
+
+window.addEventListener("hashchange", route);
+boot();
 </script>
 </body>
 </html>

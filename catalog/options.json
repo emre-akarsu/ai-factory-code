@@ -103,6 +103,56 @@
   "version",
   "evals",
   "budget_usd",
-  "infra.features.guardrails"
+  "infra.features.guardrails",
+  "shell"
+ ],
+ "shell_features": [
+  "identity",
+  "organisations",
+  "roles",
+  "invites",
+  "uploads",
+  "audit",
+  "rate_limit",
+  "export_and_delete",
+  "plans"
+ ],
+ "shell_requires": {
+  "organisations": [
+   "identity"
+  ],
+  "roles": [
+   "organisations"
+  ],
+  "invites": [
+   "organisations"
+  ],
+  "uploads": [
+   "identity"
+  ],
+  "audit": [
+   "identity"
+  ],
+  "export_and_delete": [
+   "identity"
+  ],
+  "plans": [
+   "organisations"
+  ]
+ },
+ "shell_always_on": [
+  "identity",
+  "audit",
+  "rate_limit"
+ ],
+ "shell_floors": {
+  "password_min_length": 10,
+  "signin_attempts_max": 10,
+  "session_hours_max": 24
+ },
+ "upload_types": [
+  "xml",
+  "csv",
+  "zip"
  ]
 }

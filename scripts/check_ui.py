@@ -2,7 +2,7 @@
 """Check the app's UI in a real phone-sized browser window, and walk its main flows.
 
   check_ui.py --url http://127.0.0.1:8200/ --scheme light --flows --shot /tmp/pack.png
-  check_ui.py --static apps/accountant/dist/index.html
+  check_ui.py --static apps/pack-review/dist/index.html
 
 Needs Playwright and Chrome for the browser checks. The static checks need neither.
 """

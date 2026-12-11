@@ -7,3 +7,4 @@ __pycache__/
 goals/*/negative/results.jsonl
 apps/*/dist/
 goals/*/evals/results.found.jsonl
+apps/*/data/

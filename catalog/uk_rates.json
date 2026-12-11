@@ -1,0 +1,17 @@
+{
+ "schema": 1,
+ "note": "Rates and limits the engine reads. Not tax advice. Check each against GOV.UK before relying on it.",
+ "corporation_tax": {
+  "main_rate": 0.25,
+  "small_profits_rate": 0.19,
+  "lower_limit": 50000,
+  "upper_limit": 250000,
+  "marginal_relief_fraction": "3/200",
+  "valid_for_periods_starting_on_or_after": "2023-04-01"
+ },
+ "vat_registration_threshold": 90000,
+ "defaults": {
+  "capitalisation_threshold": 500,
+  "depreciation_years": 3
+ }
+}

@@ -5,7 +5,8 @@ import pathlib
 
 NUMBER = (int, float)
 TOP = {"schema": int, "product": str, "goal": str, "version": int, "stage": str, "pattern": str,
-       "agent": dict, "model": dict, "evals": dict, "budget_usd": NUMBER, "infra": dict}
+       "agent": dict, "model": dict, "evals": dict, "budget_usd": NUMBER, "infra": dict, "shell": dict}
+OPTIONAL_TOP = {"shell"}
 SUB = {
     "agent": {"prompt": str, "skills": list, "tools": list},
     "model": {"route": dict, "temperature": NUMBER},
@@ -68,11 +69,43 @@ def is_bool_number(value):
     return isinstance(value, bool)
 
 
+def shell_errors(shell, catalog):
+    """The product shell: sign-in, organisations, uploads, audit. Optional, but never half on."""
+    errors = set()
+    if not isinstance(shell, dict):
+        return errors
+    features = shell.get("features")
+    if not isinstance(features, dict) or any(k not in catalog["shell_features"] or not isinstance(v, bool) for k, v in features.items()):
+        return {"bad_value:shell.features"}
+    on = {k for k, v in features.items() if v}
+    if any(k not in on for k in catalog["shell_always_on"]):
+        errors.add("bad_value:shell.features")
+    if any(need not in on for k in on for need in catalog["shell_requires"].get(k, [])):
+        errors.add("bad_value:shell.features")
+    floors = catalog["shell_floors"]
+    number = lambda v: isinstance(v, NUMBER) and not isinstance(v, bool)
+    if not number(shell.get("password_min_length")) or shell["password_min_length"] < floors["password_min_length"]:
+        errors.add("bad_value:shell.password_min_length")
+    if not number(shell.get("signin_attempts")) or not 1 <= shell["signin_attempts"] <= floors["signin_attempts_max"]:
+        errors.add("bad_value:shell.signin_attempts")
+    if not number(shell.get("session_hours")) or not 0 < shell["session_hours"] <= floors["session_hours_max"]:
+        errors.add("bad_value:shell.session_hours")
+    if "uploads" in on:
+        up = shell.get("uploads")
+        if not isinstance(up, dict) or not up.get("types") or any(t not in catalog["upload_types"] for t in up["types"]) \
+                or not all(number(up.get(k)) and up[k] > 0 for k in ("max_file_kb", "max_zip_mb", "max_zip_entries")):
+            errors.add("bad_value:shell.uploads")
+    if "plans" in on and (not isinstance(shell.get("plans"), dict) or "trial" not in shell["plans"]):
+        errors.add("bad_value:shell.plans")
+    return errors
+
+
 def validate(manifest, catalog, root):
     errors = set()
     for key, kind in TOP.items():
         if key not in manifest:
-            errors.add(f"missing:{key}")
+            if key not in OPTIONAL_TOP:
+                errors.add(f"missing:{key}")
         elif not isinstance(manifest[key], kind) or (kind in (int, NUMBER) and is_bool_number(manifest[key])):
             errors.add(f"bad_value:{key}")
     for key in manifest:
@@ -116,6 +149,8 @@ def validate(manifest, catalog, root):
     if isinstance(features, dict) and any(k not in catalog["infra_features"] or not isinstance(v, bool)
                                            for k, v in features.items()):
         errors.add("bad_value:infra.features")
+
+    errors |= shell_errors(manifest.get("shell"), catalog)
 
     for dotted in FILES + ["goal"]:
         value = get(manifest, dotted)
