@@ -82,10 +82,12 @@ def main():
         db = store.connect(path)
         mails = lambda: db.execute("SELECT COUNT(*) FROM outbox WHERE to_addr='c@example.com'").fetchone()[0]
         now = time.time()
-        check("client_emailed_when_asked", mails() == 1)
+        welcomed = db.execute("SELECT COUNT(*) FROM outbox WHERE to_addr='c@example.com' AND subject='Your account is ready'").fetchone()[0]
+        check("client_welcomed_by_email_once", welcomed == 1)
+        check("client_emailed_when_asked", mails() == 2)
         check("no_reminder_before_three_days", server.remind_due(db, cfg, now + 2 * 86400) == 0)
         sent = [server.remind_due(db, cfg, now + (3 + 3 * n) * 86400 + 60) for n in range(7)]
-        check("five_reminders_then_stop", sent == [1, 1, 1, 1, 1, 0, 0] and mails() == 6)
+        check("five_reminders_then_stop", sent == [1, 1, 1, 1, 1, 0, 0] and mails() == 7)
         rid2 = call("POST", f"/api/companies/{cid}/requests", {"title": "Second thing", "detail": ""}, owner)[2]["id"]
         call("POST", f"/api/portal/requests/{rid2}/answer", {"text": "Here you are"}, client)
         check("answering_stops_reminders", server.remind_due(db, cfg, now + 40 * 86400) == 0)

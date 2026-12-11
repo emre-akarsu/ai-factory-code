@@ -202,6 +202,9 @@ def sign_up(db, cfg, email, password, name, practice=None, invite=None):
         db.execute("ROLLBACK")
         raise
     audit.log(db, org_id, user_id, "account_created", {"role": role, "invited": bool(invite)})
+    if role == "client":
+        mail.send(db, cfg, email, "Your account is ready", f"Hello {name},\n\nYou can now sign in to see what your accountant needs from you, send documents from your phone or computer, "
+                  "and approve your accounts when they are ready.\n\nTurn on two-step sign-in on the Account screen to keep your records safe.")
     if not invite:
         mail.send(db, cfg, email, "Welcome", f"Hello {name},\n\nYour practice account is ready. Three things to do first:\n1. Add a client, or load the sample company.\n2. Upload their documents.\n"
                   "3. Read the checks and approve the pack.\n\nThe Account screen has help, and a form that reaches us.")
@@ -297,6 +300,14 @@ def create_invite(db, sess, role="staff", days=7, scope_id=None):
                (_digest(code), sess["org_id"], role, time.time() + days * 86400, scope_id))
     audit.log(db, sess["org_id"], sess["user_id"], "invite_created", {"role": role})
     return code
+
+
+def invite_details(db, code):
+    """What an invite is for, shown to whoever holds the code before they sign up."""
+    row = db.execute("SELECT i.role, i.scope_id, o.name FROM invites i JOIN orgs o ON o.id=i.org_id WHERE i.code_hash=? AND i.used_by IS NULL AND i.expires>?", (_digest(str(code)), time.time())).fetchone()
+    if not row:
+        raise Refused(404, "bad_invite", "This invite is not valid or has expired. Ask for a new one.")
+    return dict(row)
 
 
 def members(db, org_id):

@@ -16,7 +16,8 @@ A practice's client can send documents, answer the practice's questions and appr
 
 ## Done means
 
-- The practice invites a client to one company with a one-use code.
+- The practice invites a client to one company with a one-use link (or the code inside it), emailed if an address is given and email is on, and can remove that access later.
+- An invited client sees who invited them and for which company before signing up, then a welcome with the practice's own note and four first steps that tick themselves.
 - The client sees what is waiting for them, answers in words or with a document, and sees what happened to each file.
 - A check on the documents becomes a question to the client in one tap.
 - The client can approve the accounts once the practice has signed off, and the approval goes out of date if a figure changes.

@@ -198,6 +198,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 <section class="view" id="view-signup" aria-labelledby="h-signup" hidden>
   <form class="card" id="f-signup" novalidate>
     <h2 id="h-signup">Create an account</h2>
+    <p class="small" id="su-invited" hidden></p>
     <div class="field"><label for="su-name">Your name</label><input id="su-name" autocomplete="name" required></div>
     <div class="field"><label for="su-email">Email address</label><input id="su-email" type="email" autocomplete="username" inputmode="email" required></div>
     <div class="field"><label for="su-password">Password</label><input id="su-password" type="password" autocomplete="new-password" aria-describedby="su-hint" required><span class="small muted" id="su-hint">At least 10 characters.</span></div>
@@ -297,8 +298,14 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <button class="btn primary wide" type="submit">Send to the client</button>
     </form>
     <ul class="list" id="rq-list"></ul>
-    <button class="btn wide" id="b-client-invite" type="button">Create a sign-in code for the client</button>
-    <div id="client-invite-out" hidden><p class="small muted">Give this code to the client. They choose "I have an invite code" when creating their account. It works once, for seven days.</p><p class="code" id="client-invite-code"></p></div>
+    <h3>Invite the client</h3>
+    <ul class="list" id="cl-people"></ul>
+    <div class="field"><label for="ci-name">Client's name (optional)</label><input id="ci-name" maxlength="80" autocomplete="off"></div>
+    <div class="field"><label for="ci-email">Client's email address (optional)</label><input id="ci-email" type="email" autocomplete="off"></div>
+    <div class="check"><input id="ci-checklist" type="checkbox"><label for="ci-checklist">Have the year-end checklist waiting for them</label></div>
+    <p class="err" id="ci-err" role="alert" hidden></p>
+    <button class="btn wide" id="b-client-invite" type="button">Invite the client</button>
+    <div id="client-invite-out" hidden><p class="small muted" id="client-invite-note"></p><p class="code" id="client-invite-link"></p><p class="small muted">Or they can choose "I have an invite code" when creating an account and type this:</p><p class="code" id="client-invite-code"></p></div>
   </div>
   <div id="chk-list" class="view"></div>
 </section>
@@ -362,6 +369,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 
 <section class="view" id="view-portal" aria-labelledby="h-portal" hidden>
   <h2 class="sr" id="h-portal">Home</h2>
+  <div class="card span" id="po-welcome" hidden></div>
   <div class="card">
     <h3 id="po-hello"></h3>
     <p class="small muted" id="po-sub"></p>
@@ -421,6 +429,8 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
     <div class="field"><label for="pr-name">Practice name, as your clients see it</label><input id="pr-name" maxlength="120"></div>
     <p class="err" id="pr-err" role="alert" hidden></p>
     <button class="btn wide" id="b-practice" type="button">Save the name</button>
+    <div class="field"><label for="pr-welcome">A welcome note your clients see on their first visits (optional)</label><textarea id="pr-welcome" maxlength="600"></textarea></div>
+    <button class="btn wide" id="b-welcome" type="button">Save the welcome note</button>
   </div>
   <div class="card" id="support-card">
     <h3>Help and support</h3>
@@ -575,6 +585,14 @@ function demo(method, path, body) {
 const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "clients", "upload", "checks", "report", "account", "portal", "operator"];
 async function route() {
   let r = location.hash.slice(1);
+  if (r.startsWith("join-") && !DEMO && !S.me) {                // an invite link: sign-up with the code filled in and who it is from
+    const code = r.slice(5);
+    $("su-has-invite").checked = true; $("su-invite").value = code; $("su-invite-field").hidden = false; $("su-practice-field").hidden = true;
+    try { const d = await api("GET", "/api/invite/" + code); const note = $("su-invited"); note.hidden = false;
+      note.textContent = d.practice + " has invited you" + (d.company ? " to send documents and answer questions for " + d.company + "." : " to join the practice."); }
+    catch (e) { fail("su-err", e); }
+    r = "signup"; history.replaceState(null, "", "#signup");
+  }
   if (r.startsWith("link-") && !DEMO) {
     for (const v of ALL) $("view-" + v).hidden = true;
     $("view-link").hidden = false; $("tabs").hidden = true; flash("");
@@ -987,6 +1005,7 @@ async function loadMembership() {
   const pill = $("mb-plan"); pill.className = "pill " + (m.ended ? "bad" : "plain"); pill.textContent = m.plan_name;
   $("mb-status").textContent = m.ended ? "The free trial has ended. Everything is still here to read and export, but nothing can be added."
     : m.days_left !== null ? m.days_left + (m.days_left === 1 ? " day" : " days") + " of the free trial left." : "Your practice is on the " + m.plan_name + " plan.";
+  $("pr-welcome").value = m.welcome_note;
   const used = m.usage.clients, cap = m.limits.clients;
   fill($("mb-bar"), h("span", { style: "flex:" + Math.min(used, cap) + ";background:var(--accent)" }), h("span", { style: "flex:" + Math.max(0, cap - used) }));
   $("mb-bar").setAttribute("aria-label", used + " of " + cap + " clients used");
@@ -999,6 +1018,7 @@ async function loadMembership() {
   $("b-plan").hidden = !can; $("mb-note-field").hidden = !can;
 }
 $("b-plan").addEventListener("click", async () => { fail("mb-err"); try { await api("POST", "/api/membership/request", { plan: "practice", note: $("mb-note").value }); $("mb-note").value = ""; await loadMembership(); flash("Request sent. We will be in touch.", true); } catch (e) { fail("mb-err", e); } });
+$("b-welcome").addEventListener("click", async () => { fail("pr-err"); try { await api("POST", "/api/practice/welcome", { note: $("pr-welcome").value }); flash("Welcome note saved.", true); } catch (e) { fail("pr-err", e); } });
 $("b-practice").addEventListener("click", async () => { fail("pr-err"); try { const out = await api("POST", "/api/practice", { name: $("pr-name").value }); S.me.practice = out.practice; header(); flash("Name saved.", true); } catch (e) { fail("pr-err", e); } });
 async function loadSupport() {
   const who = S.me.role === "client" ? "client" : "practice";
@@ -1037,6 +1057,9 @@ const RQ = { open: ["warn", "Waiting for the client"], answered: ["ok", "Answere
 async function loadRequests() {
   $("client-card").hidden = !!DEMO; if (DEMO) return;
   const out = await api("GET", "/api/companies/" + S.cid + "/requests");
+  fill($("cl-people"), out.clients.map((c) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, c.name), h("span", { class: "pill " + (c.two_step ? "ok" : "plain") }, c.two_step ? "Two-step on" : "Signed up")),
+    h("span", { class: "small muted" }, c.email + ", joined " + new Date(c.joined * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })),
+    h("div", { class: "row" }, twoTap("Remove access", "Tap again to remove", async () => { await api("DELETE", "/api/companies/" + S.cid + "/clients/" + c.id); await loadRequests(); })))));
   $("cl-count").textContent = out.client_users ? out.client_users + (out.client_users === 1 ? " client sign-in" : " client sign-ins") : "Client not signed up yet";
   fill($("rq-list"), out.requests.map((r) => h("li", null,
     h("div", { class: "row between" }, h("span", { class: "name" }, r.title), h("span", { class: "pill " + RQ[r.status][0] }, RQ[r.status][1])),
@@ -1064,7 +1087,15 @@ $("b-template").addEventListener("click", async () => {
   try { const out = await api("POST", "/api/companies/" + S.cid + "/requests/from-template", { template: $("rq-template").value, due: $("rq-due").value }); await loadRequests(); flash(out.sent + " requests sent to the client.", true); }
   catch (e) { flash(e.message); }
 });
-$("b-client-invite").addEventListener("click", async () => { try { const out = await api("POST", "/api/companies/" + S.cid + "/client-invites"); $("client-invite-code").textContent = out.code; $("client-invite-out").hidden = false; } catch (e) { flash(e.message); } });
+$("b-client-invite").addEventListener("click", async () => {
+  fail("ci-err");
+  try {
+    const out = await api("POST", "/api/companies/" + S.cid + "/client-invites", { name: $("ci-name").value, email: $("ci-email").value, template: $("ci-checklist").checked ? "year_end" : undefined });
+    $("client-invite-note").textContent = out.emailed ? "Emailed to " + $("ci-email").value + ". The link also works if you send it yourself:" : "Send the client this link. It works once, for seven days:";
+    $("client-invite-link").textContent = out.link; $("client-invite-code").textContent = out.code; $("client-invite-out").hidden = false;
+    $("ci-name").value = ""; $("ci-email").value = ""; $("ci-checklist").checked = false; await loadRequests();
+  } catch (e) { fail("ci-err", e); }
+});
 
 /* ---- the client's home ---- */
 async function loadPortal() { S.portal = await api("GET", "/api/portal"); drawPortal(); header(); }
@@ -1086,6 +1117,15 @@ function drawPortal() {
         h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/requests/" + r.id + "/answer", { text: note.value }); await loadPortal(); flash("Sent to your accountant.", true); } catch (e) { err.textContent = e.message; err.hidden = false; } } }, "Send answer")]
         : null);
   }) : h("div", { class: "card" }, h("h3", null, "Nothing is waiting for you"), h("p", { class: "small muted" }, "Your accountant will ask here if they need anything.")));
+  const w = p.welcome, installed = matchMedia("(display-mode: standalone)").matches;
+  $("po-welcome").hidden = w.hidden;
+  if (!w.hidden) fill($("po-welcome"),
+    h("div", { class: "row between" }, h("h3", null, "Welcome"), h("span", { class: "pill plain" }, w.done + " of " + w.steps.length + " done")),
+    w.note ? h("p", { class: "small" }, h("strong", null, "From " + p.practice + ": "), w.note) : null,
+    h("p", { class: "small muted" }, "How this works: your accountant asks for what they need, you answer or send documents here, and at the end you approve the figures. Nothing is filed from this app."),
+    h("ul", { class: "list" }, w.steps.map((x) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, x.title), h("span", { class: "pill " + (x.done ? "ok" : "plain") }, x.done ? "Done" : "To do")), x.done ? null : h("span", { class: "small muted" }, x.detail)))),
+    installed ? null : h("p", { class: "small muted" }, "On a phone you can keep this on your home screen: open the browser menu and choose Add to Home Screen."),
+    h("button", { class: "btn wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/welcome/hide"); $("po-welcome").hidden = true; } catch (e) { flash(e.message); } } }, "Hide this"));
   const a = p.approval, done = a.given && !a.stale;
   fill($("po-approve"), !a.ready ? null : h("div", { class: "card" },
     h("div", { class: "row between" }, h("h3", null, "Approve your accounts"), h("span", { class: "pill " + (done ? "ok" : "warn") }, done ? "Approved" : "Waiting for you")),

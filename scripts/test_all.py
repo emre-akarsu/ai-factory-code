@@ -62,6 +62,7 @@ def main():
     jobs = {  # name: (command, exit code that counts as right)
         "scans_pdf_photo_and_model_stand_in": ([PY, "scripts/test_scans.py"], 0),
         "operator_tool": ([PY, "scripts/test_admin.py"], 0),
+        "modal_file_against_a_stand_in": ([PY, "scripts/test_modal_file.py"], 0),
         "website_membership_support_operator": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--business", "--db", os.path.join(tmp, "app.db")], 0),
         "practice_wide_and_client_phone": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--client"], 0),
         "product_security_screens": ([PY, "scripts/test_workflow_ui.py", "--url", f"http://127.0.0.1:{port3}/app", "--security", "--db", mail_db], 0),

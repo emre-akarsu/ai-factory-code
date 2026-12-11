@@ -323,13 +323,13 @@ def business_routes(app):
     # ---- membership
     def membership(req):
         org = req.session["org_id"]
-        row = req.db.execute("SELECT plan, trial_ends FROM orgs WHERE id=?", (org,)).fetchone()
+        row = req.db.execute("SELECT plan, trial_ends, client_welcome FROM orgs WHERE id=?", (org,)).fetchone()
         asked = req.db.execute("SELECT plan, status, at FROM plan_requests WHERE org_id=? ORDER BY id DESC LIMIT 1", (org,)).fetchone()
         left = None if row["plan"] != "trial" or not row["trial_ends"] else max(0, int((row["trial_ends"] - time.time() + 86399) // 86400))
         return {"plan": row["plan"], "plan_name": PLAN_NAMES.get(row["plan"], row["plan"]), "days_left": left, "ended": left == 0,
                 "usage": {"clients": req.db.execute("SELECT COUNT(*) FROM companies WHERE org_id=?", (org,)).fetchone()[0],
                           "documents": req.db.execute("SELECT COUNT(*) FROM documents d JOIN companies c ON c.id=d.company_id WHERE c.org_id=? AND d.status!='rejected'", (org,)).fetchone()[0]},
-                "limits": plans[row["plan"]], "request": dict(asked) if asked else None,
+                "limits": plans[row["plan"]], "request": dict(asked) if asked else None, "welcome_note": row["client_welcome"] or "",
                 "plans": [{"id": k, "name": PLAN_NAMES.get(k, k), "clients": p["clients"], "documents_per_client": p["documents_per_client"], "price": (SITE.get("prices") or {}).get(k)} for k, p in plans.items() if k != "trial"]}
 
     app.route("GET", "/api/membership")(membership)
@@ -584,13 +584,61 @@ def make_app(db_path, secure_cookies=False, cfg=None):
     @app.route("POST", r"/api/companies/(\d+)/client-invites")
     def client_invite(req):
         row = company_row(req, req.params[0])
+        from lib.shell import identity, mail
+        b = req.json()
+        email, name = str(b.get("email") or "").strip().lower(), " ".join(str(b.get("name") or "").split())[:80]
+        if email and not identity.EMAIL.fullmatch(email):
+            raise Refused(400, "bad_email", "Give a valid email address, or leave it empty and pass the link on yourself.")
+        if b.get("template"):
+            chosen = next((t for t in TEMPLATES if t["id"] == b["template"]), None)
+            if not chosen:
+                raise Refused(400, "bad_request", "Choose a checklist.")
+            open_for_changes(req.db, req.session["org_id"])
+            if not req.db.execute("SELECT 1 FROM requests WHERE company_id=?", (row["id"],)).fetchone():       # waiting for them at their first sign-in
+                for item in chosen["items"]:
+                    req.db.execute("INSERT INTO requests(company_id, title, detail, created_by, at) VALUES(?,?,?,?,?)", (row["id"], item["title"], item["detail"], req.session["name"], time.time()))
+        code = identity.create_invite(req.db, req.session, "client", scope_id=row["id"])
+        base = SITE.get("base_url") or (("https" if req.app.secure else "http") + "://" + req.headers.get("Host", "localhost"))
+        link = base.rstrip("/") + "/app#join-" + code
+        emailed = bool(email) and mail.send(req.db, req.app.cfg, email, f"{req.session['org_name']} has invited you", (f"Hello {name},\n\n" if name else "") +
+            f"{req.session['org_name']} is preparing the accounts for {row['name']} and would like you to send documents and answer questions online.\n\n"
+            f"Open this link to create your account: {link}\n\nYour invite code is: {code}\n\nIt works once, for seven days.")
+        return 201, {"code": code, "link": link, "emailed": emailed}
+
+    @app.route("GET", r"/api/invite/([A-Za-z0-9_-]{8,24})", auth=False)
+    def invite_open(req):
         from lib.shell import identity
-        return 201, {"code": identity.create_invite(req.db, req.session, "client", scope_id=row["id"])}
+        d = identity.invite_details(req.db, req.params[0])
+        company = req.db.execute("SELECT name FROM companies WHERE id=?", (d["scope_id"],)).fetchone() if d["scope_id"] else None
+        return {"practice": d["name"], "role": d["role"], "company": company["name"] if company else None}
+
+    @app.route("DELETE", r"/api/companies/(\d+)/clients/(\d+)")
+    def client_remove(req):
+        row = company_row(req, req.params[0])
+        gone = req.db.execute("DELETE FROM users WHERE id=? AND role='client' AND scope_id=? AND org_id=?", (int(req.params[1]), row["id"], req.session["org_id"])).rowcount
+        if not gone:
+            raise Refused(404, "not_found", "No such client sign-in.")
+        req.log("client_access_removed", {"client": row["id"], "user": int(req.params[1])})
+        return {"ok": True}
+
+    @app.route("POST", "/api/practice/welcome", owner=True)
+    def welcome_note(req):
+        note = str(req.json().get("note") or "").strip()[:600]
+        req.db.execute("UPDATE orgs SET client_welcome=? WHERE id=?", (note or None, req.session["org_id"]))
+        req.log("client_welcome_note_changed")
+        return {"note": note}
+
+    @app.route("POST", "/api/portal/welcome/hide", client=True)
+    def welcome_hide(req):
+        req.db.execute("UPDATE users SET welcome_hidden=1 WHERE id=?", (req.session["user_id"],))
+        return {"ok": True}
 
     @app.route("GET", r"/api/companies/(\d+)/requests")
     def requests_list(req):
         row = company_row(req, req.params[0])
-        return {"requests": request_rows(req.db, row["id"]), "client_users": len(client_emails(req.db, row["id"]))}
+        people = [dict(r) for r in req.db.execute("SELECT id, name, email, created AS joined, totp_on AS two_step FROM users WHERE role='client' AND scope_id=? ORDER BY id", (row["id"],))]
+        note = req.db.execute("SELECT client_welcome FROM orgs WHERE id=?", (req.session["org_id"],)).fetchone()[0]
+        return {"requests": request_rows(req.db, row["id"]), "client_users": len(people), "clients": people, "welcome_note": note or ""}
 
     @app.route("POST", r"/api/companies/(\d+)/requests")
     def request_add(req):
@@ -681,7 +729,15 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         ready = pack["status"] == "signed_off"
         uploads = [{"name": d["name"], "status": CLIENT_WORDS[d["status"]], "why": json.loads(d["issues"])[:1] if d["status"] == "rejected" else []}
                    for d in req.db.execute("SELECT d.name, d.status, d.issues FROM documents d JOIN users u ON u.id=d.uploaded_by WHERE d.company_id=? AND u.role='client' ORDER BY d.id DESC LIMIT 200", (row["id"],))]
-        return {"practice": req.session["org_name"], "company": {"name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"]},
+        mine = req.db.execute("SELECT u.welcome_hidden, o.client_welcome FROM users u JOIN orgs o ON o.id=u.org_id WHERE u.id=?", (req.session["user_id"],)).fetchone()
+        asked = request_rows(req.db, row["id"])
+        first = [{"title": "Create your account", "detail": "Done.", "done": True},
+                 {"title": "Answer the questions", "detail": "Each question is listed below. Answer in words, attach a document, or both." if asked else "Nothing yet. Questions will appear here.",
+                  "done": any(r["answered_by"] == req.session["name"] for r in asked)},
+                 {"title": "Send your first document", "detail": "Use Take a photo or Choose files. Send things as you get them, not all at the year end.", "done": bool(req.db.execute("SELECT 1 FROM documents WHERE company_id=? AND uploaded_by=? AND status!='rejected' LIMIT 1", (row["id"], req.session["user_id"])).fetchone())},
+                 {"title": "Turn on two-step sign-in", "detail": "On the Account screen. It keeps your company's records safe if your password leaks.", "done": bool(req.session["totp_on"])}]
+        welcome = {"note": mine["client_welcome"] or "", "steps": first, "done": sum(s["done"] for s in first), "hidden": bool(mine["welcome_hidden"]) or all(s["done"] for s in first)}
+        return {"practice": req.session["org_name"], "welcome": welcome, "company": {"name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"]},
                 "requests": [{k: r[k] for k in ("id", "title", "detail", "due", "status", "asked_by", "answer", "answered_at", "documents", "messages")} for r in request_rows(req.db, row["id"])],
                 "uploads": uploads, "dates": pack["timeline"],
                 "approval": {"ready": ready, "given": pack["client_approval"],
