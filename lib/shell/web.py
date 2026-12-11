@@ -94,7 +94,7 @@ class App:
             if method == "GET" and path in ("/", "/index.html") and self.page:
                 nonce = secrets.token_urlsafe(16)
                 csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; "
-                       "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+                       "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
                 return 200, {**HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp}, self.page(nonce).encode()
             seen = False
             for m, pattern, fn, auth, owner, client in self.routes:
@@ -200,7 +200,7 @@ def _identity_routes(app):
         s = req.session
         return {"email": s["email"], "name": s["name"], "role": s["role"], "practice": s["org_name"], "plan": s["plan"],
                 "csrf": s["csrf"], "limits": cfg.get("plans", {}).get(s["plan"], {}), "verified": bool(s["verified"]), "two_step": bool(s["totp_on"]),
-                "email_on": mail.on(cfg), "scope": s["scope_id"]}
+                "email_on": mail.on(cfg), "scope": s["scope_id"], "accent": s["accent"]}
 
     @app.route("GET", "/api/health", auth=False)
     def health(req):
@@ -290,6 +290,10 @@ def _identity_routes(app):
     def remove(req):
         identity.remove_member(req.db, req.session, int(req.params[0]))
         return {"ok": True}
+
+    @app.route("POST", "/api/practice/colour", owner=True)
+    def colour(req):
+        return {"accent": identity.set_accent(req.db, req.session, req.json().get("accent"))}
 
     @app.route("GET", "/api/audit", owner=True)
     def trail(req):

@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "note": "Checklists a practice can send to a client in one go. Plain words; edit freely.",
+ "templates": [
+  {"id": "year_end", "name": "Year-end checklist", "items": [
+   {"title": "Bank statements for the whole year", "detail": "Every account the company has, including savings and cards. A PDF or CSV from online banking is fine."},
+   {"title": "Sales invoices you raised in the year", "detail": "All of them, including any not yet paid."},
+   {"title": "Bills and receipts", "detail": "Anything the company paid for. Photos are fine."},
+   {"title": "Payroll summary", "detail": "The year's totals from your payroll software, if you run payroll."},
+   {"title": "Anything bought for more than £500", "detail": "Equipment, computers or vehicles, with the invoice."},
+   {"title": "Money you took out or put in", "detail": "Dividends, loans to or from the company, and anything personal paid from the company account."}]},
+  {"id": "missing_paperwork", "name": "Missing paperwork", "items": [
+   {"title": "Paperwork for payments we cannot explain", "detail": "We will list them here. For each, tell us what it was and send the invoice or receipt if you have it."}]}
+ ]
+}

@@ -53,7 +53,7 @@ Free accounting data in public repositories is almost all invoices in e-invoicin
 
 ## What the real PDFs showed
 
-`scripts/run_found_pdfs.py` reads both sets and compares with the published answers. The pattern reader is close to useless on real invoices it was not written for: it finds the currency and little else, and now and then offers a wrong number. That is why every PDF waits for a person, and why a model is the next step for this part. The ZUGFeRD files carry exact data inside the PDF; reading that attachment directly would be exact for such invoices and is not built.
+`scripts/run_found_pdfs.py` reads both sets and compares with the published answers. The pattern reader is close to useless on real invoices it was not written for: it finds the currency and little else, and now and then offers a wrong number. That is why every PDF waits for a person, and why a model is the next step for this part. The ZUGFeRD files carry exact data inside the PDF. That attachment is now read directly: all 78 give a whole invoice, and 69 of the 78 add up by their own totals (the other 9 are held). Few UK invoices are made this way.
 
 ## What the research changed
 

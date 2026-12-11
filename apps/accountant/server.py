@@ -51,6 +51,23 @@ CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, company_id INTEGER N
 CREATE TABLE IF NOT EXISTS request_documents(request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS client_approvals(company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE, by_name TEXT NOT NULL, at REAL NOT NULL, fingerprint TEXT NOT NULL);
 """
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS request_messages(id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, by_name TEXT NOT NULL, side TEXT NOT NULL, text TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS request_links(token_hash TEXT PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, expires REAL NOT NULL);
+"""
+TEMPLATES = json.loads((ROOT / "catalog" / "request_templates.json").read_text())["templates"]
+MANIFEST = json.dumps({"name": "Year-end pack", "short_name": "Year-end", "start_url": "/", "scope": "/", "display": "standalone", "background_color": "#f2f5f4", "theme_color": "#0b6b57",
+                       "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]})
+ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0b6b57"/><path d="M136 150h240v40H136zm0 86h240v40H136zm0 86h150v40H136z" fill="#fff"/><path d="M330 326l36 36 66-74" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+WORKER = """const SHELL = "shell-v1";
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (e) => {
+  if (e.request.mode !== "navigate") return;                       // only the page itself; data always comes fresh from the server
+  e.respondWith(fetch(e.request).then((res) => { const copy = res.clone(); caches.open(SHELL).then((c) => c.put("/", copy)); return res; })
+    .catch(() => caches.match("/").then((hit) => hit || new Response("You are offline. Open the app again when you have a connection.", { headers: { "Content-Type": "text/plain" } }))));
+});
+"""
 CLIENT_WORDS = {"accepted": "Received", "held": "With your accountant to check", "rejected": "Could not be used"}
 _cache, _cache_lock = {}, threading.Lock()
 
@@ -59,9 +76,16 @@ def request_rows(db, company_id):
     out = []
     for r in db.execute("SELECT * FROM requests WHERE company_id=? ORDER BY (status='closed'), id DESC", (company_id,)):
         docs = [d[0] for d in db.execute("SELECT d.name FROM request_documents x JOIN documents d ON d.id=x.document_id WHERE x.request_id=?", (r["id"],))]
-        out.append({"id": r["id"], "title": r["title"], "detail": r["detail"], "due": r["due"], "status": r["status"], "asked_by": r["created_by"], "at": r["at"],
+        said = [{"by": m["by_name"], "side": m["side"], "text": m["text"], "at": m["at"]} for m in db.execute("SELECT * FROM request_messages WHERE request_id=? ORDER BY id", (r["id"],))]
+        out.append({"id": r["id"], "title": r["title"], "detail": r["detail"], "due": r["due"], "status": r["status"], "asked_by": r["created_by"], "at": r["at"], "messages": said,
                     "answer": r["answer"], "answered_by": r["answered_by"], "answered_at": r["answered_at"], "documents": docs, "reminders": r["reminders"]})
     return out
+
+
+def record_answer(db, request_id, name, text):
+    if text:
+        db.execute("INSERT INTO request_messages(request_id, by_name, side, text, at) VALUES(?,?,?,?,?)", (request_id, name, "client", text, time.time()))
+    db.execute("UPDATE requests SET status='answered', answer=CASE WHEN ?='' THEN answer ELSE ? END, answered_by=?, answered_at=? WHERE id=?", (text, text, name, time.time(), request_id))
 
 
 def client_emails(db, company_id):
@@ -407,6 +431,45 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         req.log("client_request_sent", {"client": row["id"], "request": rid})
         return 201, {"id": rid}
 
+    @app.route("GET", "/api/request-templates")
+    def templates(req):
+        return {"templates": [{"id": t["id"], "name": t["name"], "items": len(t["items"])} for t in TEMPLATES]}
+
+    @app.route("POST", r"/api/companies/(\d+)/requests/from-template")
+    def request_template(req):
+        row = company_row(req, req.params[0])
+        b = req.json()
+        chosen = next((t for t in TEMPLATES if t["id"] == b.get("template")), None)
+        due = str(b.get("due") or "")[:10] or None
+        if not chosen:
+            raise Refused(400, "bad_request", "Choose a checklist.")
+        if due:
+            try:
+                acc.day(due)
+            except ValueError:
+                raise Refused(400, "bad_request", "The due date cannot be read.")
+        for item in chosen["items"]:
+            req.db.execute("INSERT INTO requests(company_id, title, detail, due, created_by, at) VALUES(?,?,?,?,?,?)", (row["id"], item["title"], item["detail"], due, req.session["name"], time.time()))
+        from lib.shell import mail
+        for email in client_emails(req.db, row["id"]):
+            mail.send(req.db, req.app.cfg, email, f"{req.session['org_name']} needs {len(chosen['items'])} things from you", "\n".join("- " + i["title"] for i in chosen["items"]) + "\n\nSign in to answer.")
+        req.log("client_checklist_sent", {"client": row["id"], "checklist": chosen["id"], "requests": len(chosen["items"])})
+        return 201, {"sent": len(chosen["items"])}
+
+    @app.route("POST", r"/api/requests/(\d+)/reply")
+    def request_reply(req):
+        r = one_request(req)
+        text = str(req.json().get("text") or "").strip()[:2000]
+        if not text:
+            raise Refused(400, "empty_answer", "Write the reply first.")
+        req.db.execute("INSERT INTO request_messages(request_id, by_name, side, text, at) VALUES(?,?,?,?,?)", (r["id"], req.session["name"], "practice", text, time.time()))
+        req.db.execute("UPDATE requests SET status='open', reminders=0, last_reminder=NULL WHERE id=?", (r["id"],))
+        from lib.shell import mail
+        for email in client_emails(req.db, r["company_id"]):
+            mail.send(req.db, req.app.cfg, email, f"{req.session['org_name']} replied: {r['title']}", text + "\n\nSign in to answer.")
+        req.log("client_request_replied", {"client": r["company_id"], "request": r["id"]})
+        return {"ok": True}
+
     def one_request(req):
         r = req.db.execute("SELECT r.* FROM requests r JOIN companies c ON c.id=r.company_id WHERE r.id=? AND c.org_id=?", (int(req.params[0]), req.session["org_id"])).fetchone()
         if not r or (req.session["role"] == "client" and r["company_id"] != req.session["scope_id"]):
@@ -437,7 +500,7 @@ def make_app(db_path, secure_cookies=False, cfg=None):
         uploads = [{"name": d["name"], "status": CLIENT_WORDS[d["status"]], "why": json.loads(d["issues"])[:1] if d["status"] == "rejected" else []}
                    for d in req.db.execute("SELECT d.name, d.status, d.issues FROM documents d JOIN users u ON u.id=d.uploaded_by WHERE d.company_id=? AND u.role='client' ORDER BY d.id DESC LIMIT 200", (row["id"],))]
         return {"practice": req.session["org_name"], "company": {"name": row["name"], "period_from": row["period_from"], "period_to": row["period_to"]},
-                "requests": [{k: r[k] for k in ("id", "title", "detail", "due", "status", "asked_by", "answer", "answered_at", "documents")} for r in request_rows(req.db, row["id"])],
+                "requests": [{k: r[k] for k in ("id", "title", "detail", "due", "status", "asked_by", "answer", "answered_at", "documents", "messages")} for r in request_rows(req.db, row["id"])],
                 "uploads": uploads, "dates": pack["timeline"],
                 "approval": {"ready": ready, "given": pack["client_approval"],
                              "figures": {k: pack["kpis"][k] for k in ("turnover", "profit_before_tax", "corporation_tax", "net_assets")} if ready else None}}
@@ -470,9 +533,71 @@ def make_app(db_path, secure_cookies=False, cfg=None):
             raise Refused(409, "closed", "Your accountant has closed this request.")
         if not text and not attached:
             raise Refused(400, "empty_answer", "Write an answer or attach a document first.")
-        req.db.execute("UPDATE requests SET status='answered', answer=?, answered_by=?, answered_at=? WHERE id=?", (text, req.session["name"], time.time(), r["id"]))
+        record_answer(req.db, r["id"], req.session["name"], text)
         req.log("client_request_answered", {"client": r["company_id"], "request": r["id"]})
         return {"ok": True}
+
+    # ---- a link that needs no sign-in: it opens one request and nothing else
+    def by_link(req):
+        r = req.db.execute("SELECT r.*, c.org_id, c.name AS company, o.name AS practice, o.plan, o.accent FROM request_links l JOIN requests r ON r.id=l.request_id JOIN companies c ON c.id=r.company_id "
+                           "JOIN orgs o ON o.id=c.org_id WHERE l.token_hash=? AND l.expires>?", (hashlib.sha256(req.params[0].encode()).hexdigest(), time.time())).fetchone()
+        if not r or r["status"] == "closed":
+            raise Refused(404, "not_found", "This link has expired or the request is closed. Ask your accountant for a new one.")
+        req.session = {"user_id": None, "org_id": r["org_id"], "plan": r["plan"], "name": "Link", "role": "link", "org_name": r["practice"]}
+        return r
+
+    @app.route("POST", r"/api/requests/(\d+)/link")
+    def link_make(req):
+        r = one_request(req)
+        token = __import__("secrets").token_urlsafe(32)
+        req.db.execute("INSERT INTO request_links(token_hash, request_id, expires) VALUES(?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), r["id"], time.time() + 7 * 86400))
+        req.log("client_link_made", {"client": r["company_id"], "request": r["id"]})
+        return 201, {"token": token, "days": 7}
+
+    @app.route("GET", r"/api/link/([A-Za-z0-9_-]{30,80})", auth=False)
+    def link_open(req):
+        r = by_link(req)
+        row = next(x for x in request_rows(req.db, r["company_id"]) if x["id"] == r["id"])
+        return {"practice": r["practice"], "company": r["company"], "accent": r["accent"], "request": {k: row[k] for k in ("title", "detail", "due", "status", "asked_by", "documents", "messages")}}
+
+    @app.route("POST", r"/api/link/([A-Za-z0-9_-]{30,80})/answer", auth=False)
+    def link_answer(req):
+        r = by_link(req)
+        b = req.json()
+        text, name = str(b.get("text") or "").strip()[:2000], " ".join(str(b.get("name") or "").split())[:80]
+        attached = req.db.execute("SELECT COUNT(*) FROM request_documents WHERE request_id=?", (r["id"],)).fetchone()[0]
+        if not name or (not text and not attached):
+            raise Refused(400, "empty_answer", "Give your name, and write an answer or attach a document.")
+        record_answer(req.db, r["id"], name + " (by link)", text)
+        req.log("client_request_answered", {"client": r["company_id"], "request": r["id"], "by": "link"})
+        return {"ok": True}
+
+    @app.route("POST", r"/api/link/([A-Za-z0-9_-]{30,80})/documents", auth=False)
+    def link_upload(req):
+        r = by_link(req)
+        name = urllib.parse.unquote(req.headers.get("X-Filename", ""))[:200]
+        if not name:
+            raise Refused(400, "no_file_name", "Send the file name in X-Filename.")
+        row = req.db.execute("SELECT * FROM companies WHERE id=?", (r["company_id"],)).fetchone()
+        before = req.db.execute("SELECT COALESCE(MAX(id), 0) FROM documents WHERE company_id=?", (row["id"],)).fetchone()[0]
+        out = ingest(req, row, name, req.body)
+        for d in req.db.execute("SELECT id FROM documents WHERE company_id=? AND id>? AND status!='rejected'", (row["id"], before)).fetchall():
+            req.db.execute("INSERT INTO request_documents(request_id, document_id) VALUES(?,?)", (r["id"], d["id"]))
+        return 201, {"results": [{"name": x["name"], "status": CLIENT_WORDS[x["status"]], "why": x["issues"][:1] if x["status"] == "rejected" else []} for x in out["results"][:50]]}
+
+    # ---- the app on a phone's home screen
+    @app.route("GET", "/manifest.webmanifest", auth=False)
+    def manifest(req):
+        return 200, MANIFEST, {"Content-Type": "application/manifest+json"}
+
+    @app.route("GET", "/icon.svg", auth=False)
+    def icon(req):
+        return 200, ICON, {"Content-Type": "image/svg+xml", "Cache-Control": "max-age=86400"}
+
+    @app.route("GET", "/sw.js", auth=False)
+    def worker(req):
+        # a worker lives under the policy sent with its own script: it must be allowed to fetch the page from this server, and nothing else
+        return 200, WORKER, {"Content-Type": "text/javascript", "Content-Security-Policy": "default-src 'none'; connect-src 'self'"}
 
     @app.route("POST", "/api/portal/approve", client=True)
     def portal_approve(req):

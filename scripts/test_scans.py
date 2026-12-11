@@ -179,6 +179,36 @@ def main():
         check("unreadable_pdf_rejected", out["counts"]["rejected"] == 1)
         status, out = call("a", "POST", f"/api/companies/{cid}/documents", raw=made["B"][0], name="taxi.png")
         check("pdf_named_as_png_rejected", out["counts"]["rejected"] == 1)
+        # -- a PDF that carries its own figures inside (Factur-X): read exactly, and trusted like any structured invoice
+        def with_data(xml):
+            import pypdf
+            writer = pypdf.PdfWriter(clone_from=io.BytesIO(made["B"][0]))
+            writer.add_attachment("factur-x.xml", xml)
+            out = io.BytesIO(); writer.write(out)
+            return out.getvalue()
+
+        cii = ('<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" '
+               'xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100"><rsm:ExchangedDocument><ram:ID>FX-3001</ram:ID><ram:TypeCode>380</ram:TypeCode><ram:IssueDateTime>'
+               '<udt:DateTimeString format="102">20251201</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument><rsm:SupplyChainTradeTransaction><ram:IncludedSupplyChainTradeLineItem>'
+               '<ram:SpecifiedTradeProduct><ram:Name>Web hosting</ram:Name></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeSettlement><ram:SpecifiedTradeSettlementLineMonetarySummation>'
+               '<ram:LineTotalAmount>50.00</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>'
+               '<ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Cloudshelf Hosting Ltd</ram:Name></ram:SellerTradeParty><ram:BuyerTradeParty><ram:Name>' + ME + '</ram:Name></ram:BuyerTradeParty>'
+               '</ram:ApplicableHeaderTradeAgreement><ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>GBP</ram:InvoiceCurrencyCode><ram:SpecifiedTradeSettlementHeaderMonetarySummation>'
+               '<ram:LineTotalAmount>50.00</ram:LineTotalAmount><ram:TaxBasisTotalAmount>50.00</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="GBP">10.00</ram:TaxTotalAmount>'
+               '<ram:GrandTotalAmount>60.00</ram:GrandTotalAmount><ram:DuePayableAmount>60.00</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation></ram:ApplicableHeaderTradeSettlement>'
+               '</rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>')
+        inside = scans.embedded_invoice(with_data(cii.encode()))
+        check("embedded_data_read_exactly", bool(inside) and (inside["id"], inside["issue_date"], inside["supplier"], inside["net"], inside["tax"], inside["gross"]) == ("FX-3001", "2025-12-01", "Cloudshelf Hosting Ltd", 50.0, 10.0, 60.0))
+        status, out = call("a", "POST", f"/api/companies/{cid}/documents", raw=with_data(cii.encode()), name="hosting-december.pdf")
+        pack = call("a", "GET", f"/api/companies/{cid}/pack")[1]
+        software = next((r["debit"] for r in pack["trial_balance"] if r["account"] == "Software and subscriptions"), None)
+        check("pdf_with_data_goes_straight_into_the_books", out["counts"] == {"accepted": 1, "held": 0, "rejected": 0} and out["results"][0]["kind"] == "Bill" and software == 60.0, f"counts={out['counts']} software={software}")
+        status, out = call("a", "POST", f"/api/companies/{cid}/documents", raw=with_data(cii.replace("60.00</ram:GrandTotalAmount>", "99.00</ram:GrandTotalAmount>").replace("FX-3001", "FX-3002").encode()), name="does-not-add-up.pdf")
+        check("embedded_data_that_does_not_add_up_is_held", out["counts"]["held"] == 1 and "does not add up" in out["results"][0]["issues"][0])
+        hostile = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]>' + cii.replace("FX-3001", "FX-3003").encode()
+        check("unsafe_embedded_data_ignored", scans.embedded_invoice(with_data(hostile)) is None)
+        status, out = call("a", "POST", f"/api/companies/{cid}/documents", raw=with_data(hostile), name="unsafe-inside.pdf")
+        check("pdf_with_unsafe_data_falls_back_to_the_page_and_is_held", out["counts"]["held"] == 1 and out["counts"]["accepted"] == 0)
         path = os.environ["PATH"]
         os.environ["PATH"] = tmp
         try:

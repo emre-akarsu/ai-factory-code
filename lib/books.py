@@ -107,6 +107,10 @@ def _read_csv(data, company):
 def read_document(name, data, company):
     """Check one file. Returns kind, status (accepted, held or rejected), issues and the parsed content."""
     ext = name.lower().rsplit(".", 1)[-1].replace("jpeg", "jpg")
+    if ext == "pdf":
+        inside = scans.embedded_invoice(data)
+        if inside:
+            return _judge_invoice(inside, company)
     if ext in ("pdf", "png", "jpg"):
         try:
             text, how = scans.text_of(ext, data)
@@ -127,6 +131,11 @@ def read_document(name, data, company):
         return _result("unknown", "rejected", ["The XML is incomplete or cannot be read."])
     if doc["kind"] not in ("Invoice", "CreditNote"):
         return _result("unknown", "rejected", ["Not an invoice or a credit note in the UBL format."])
+    return _judge_invoice(doc, company)
+
+
+def _judge_invoice(doc, company):
+    """Structured invoice data, from a UBL file or from inside a PDF: is it readable, is it this company's, does it add up."""
     try:
         dt.date.fromisoformat(doc["issue_date"] or "")
     except ValueError:

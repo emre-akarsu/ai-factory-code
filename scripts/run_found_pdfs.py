@@ -95,6 +95,22 @@ def measure(label, items):
           + " " + " ".join(f"{f}_wrong_value={wrong_not_missing[f]}" for f in FIELDS) + f" secs={time.time() - t0:.0f}")
 
 
+def embedded(folder, limit):
+    """How many of these PDFs give up a whole invoice from the data file inside them, and does that data add up."""
+    from lib import ubl
+    stats = collections.Counter()
+    for path in sorted(pathlib.Path(folder).rglob("*.pdf"))[:limit]:
+        doc = scans.embedded_invoice(path.read_bytes())
+        stats["files"] += 1
+        if not doc:
+            stats["no_data_inside"] += 1
+            continue
+        whole = bool(doc["id"] and doc["issue_date"] and doc["gross"] is not None and doc["supplier"] and doc["customer"])
+        stats["whole_invoice"] += whole
+        stats["adds_up"] += whole and not ubl.arithmetic(doc)
+    print("found_pdfs set=zugferd_embedded_data " + " ".join(f"{k}={v}" for k, v in stats.items()))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--invoice2data")
@@ -108,6 +124,7 @@ def main():
         if args.zugferd:
             pdfs = sorted(pathlib.Path(args.zugferd).rglob("*.pdf"))[:args.limit]
             measure("zugferd", [(p, truth_from_pdf(p, tmp)) for p in pdfs])
+            embedded(args.zugferd, args.limit)
 
 
 if __name__ == "__main__":

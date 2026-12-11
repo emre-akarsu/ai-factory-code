@@ -56,6 +56,63 @@ def text_of(kind, data, pages=3):
         return "\n".join(_run(["tesseract", str(image), "stdout", "-l", "eng", "--psm", "6"], 40) for image in images[:pages]), "ocr"
 
 
+def embedded_invoice(data):
+    """Some PDF invoices carry their own figures as an XML file inside (Factur-X, ZUGFeRD). Read that, exactly, instead of guessing from the page.
+    Returns the same shape as the UBL reader, or None. Needs pypdf; without it, or on any doubt, the answer is None and the page is read instead."""
+    try:
+        import io
+        import pypdf
+        import xml.etree.ElementTree as ET
+        attached = [blob for name, blobs in pypdf.PdfReader(io.BytesIO(data)).attachments.items() if name.lower().endswith(".xml") for blob in blobs]
+    except Exception:
+        return None
+    for raw in attached:
+        if len(raw) > 2_000_000 or re.search(rb"<!\s*(DOCTYPE|ENTITY)", raw, re.I):
+            continue
+        try:
+            root = ET.fromstring(raw)
+        except ET.ParseError:
+            continue
+        if root.tag.split("}")[-1] not in ("CrossIndustryInvoice", "CrossIndustryDocument"):
+            continue
+        tag = lambda e: e.tag.split("}")[-1]
+        find = lambda node, *path: next((x for x in _walk(node, path, tag)), None)
+        text = lambda node, *path: (lambda e: e.text.strip() if e is not None and e.text else None)(find(node, *path))
+        number = lambda node, *path: (lambda v: float(v) if v not in (None, "") else None)(text(node, *path))
+        doc = next((e for e in root if tag(e) in ("ExchangedDocument", "HeaderExchangedDocument")), None)
+        deal = next((e for e in root.iter() if tag(e) in ("ApplicableHeaderTradeAgreement", "ApplicableSupplyChainTradeAgreement")), None)
+        money = next((e for e in root.iter() if tag(e) in ("SpecifiedTradeSettlementHeaderMonetarySummation", "SpecifiedTradeSettlementMonetarySummation")), None)
+        if doc is None or deal is None or money is None:
+            continue
+        stamp = text(doc, "IssueDateTime", "DateTimeString") or ""
+        lines = []
+        for item in (e for e in root.iter() if tag(e) == "IncludedSupplyChainTradeLineItem"):
+            amount = number(item, "SpecifiedLineTradeSettlement", "SpecifiedTradeSettlementLineMonetarySummation", "LineTotalAmount")
+            if amount is None:
+                amount = number(item, "SpecifiedSupplyChainTradeSettlement", "SpecifiedTradeSettlementMonetarySummation", "LineTotalAmount")
+            lines.append({"name": text(item, "SpecifiedTradeProduct", "Name") or "", "amount": amount or 0.0})
+        gross = number(money, "GrandTotalAmount")
+        payable = number(money, "DuePayableAmount")
+        code = next((e.text for e in root.iter() if tag(e) == "InvoiceCurrencyCode" and e.text), None)
+        return {"kind": "CreditNote" if text(doc, "TypeCode") == "381" else "Invoice", "id": text(doc, "ID") or "",
+                "issue_date": f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}" if re.fullmatch(r"\d{8}", stamp) else None, "currency": code,
+                "supplier": text(deal, "SellerTradeParty", "Name") or "", "customer": text(deal, "BuyerTradeParty", "Name") or "", "period": [None, None], "delivered": None,
+                "lines": lines, "document_charges": (number(money, "ChargeTotalAmount") or 0.0) - (number(money, "AllowanceTotalAmount") or 0.0),
+                "tax": number(money, "TaxTotalAmount") or 0.0, "line_total": number(money, "LineTotalAmount"), "net": number(money, "TaxBasisTotalAmount"),
+                "gross": gross, "payable": payable if payable is not None else gross, "prepaid": number(money, "TotalPrepaidAmount") or 0.0, "rounding": number(money, "RoundingAmount") or 0.0,
+                "from_embedded_data": True}
+    return None
+
+
+def _walk(node, path, tag):
+    if not path:
+        yield node
+        return
+    for child in node:
+        if tag(child) == path[0]:
+            yield from _walk(child, path[1:], tag)
+
+
 def _amounts(label, text):
     out = []
     for m in re.finditer(r"(?im)^.*?\b(?:" + label + r")\b[^\n\d£$€-]*" + AMOUNT, text):

@@ -78,9 +78,10 @@ python3 scripts/test_all.py                        # every check, in parallel
 
 - `lib/shell/` is the product shell: accounts, sign-in, practices, roles, invites, safe uploads, audit trail, limits. A product switches it on under `shell` in its `product.json`. Its cases are in `goals/product-shell/`.
 - `lib/books.py` turns documents into the pack with fixed rules and the tools in `lib/accounting.py`. No model is called.
-- It reads invoices and bills as UBL XML, and bank statements, a payroll summary and opening balances as CSV. PDFs and photos are read by patterns and OCR (needs poppler-utils and tesseract) and wait for a person to check and confirm them.
+- It reads invoices and bills as UBL XML, and bank statements, a payroll summary and opening balances as CSV. PDFs that carry their own data (Factur-X, ZUGFeRD) are read exactly (needs pypdf). Other PDFs and photos are read by patterns and OCR (needs poppler-utils and tesseract) and wait for a person to check and confirm them.
 - VAT-registered companies: standard scheme only. Returns are not prepared or filed.
 - Sign-in: email confirmation and password reset when `shell.email` is switched on, two-step sign-in with an authenticator app, HTTPS with `--cert` and `--key`.
+- Clients of a practice get their own side: requests and checklists, threads, uploads, approval of the accounts, and links that need no sign-in. The same app works on a phone, installs to the home screen, and uses a side bar on wide screens.
 - `scripts/admin.py` is the operator's tool: change a practice's plan, issue a reset code, take a backup.
 - `deploy/` holds container files that have not been run. `docs/legal/` holds drafts that are not legal advice.
 - If `LLM_BASE_URL` and `LLM_MODEL` are set, a model is asked for the fields the patterns miss on a scanned invoice. This has only been tested against a stand-in server.

@@ -23,8 +23,15 @@
 **UI**: "Ask the client about this" on each check fills the request form with the transaction and a plain question.
 **Requirement seeds**: The system SHALL carry the transaction's description, date and amount into the question [Behaviour].
 
+### Added on the second pass
+- Ready-made checklists: `catalog/request_templates.json`, sent in one go.
+- A thread on each request: the practice replies, which reopens it and restarts reminders.
+- A link that needs no sign-in: opens one request, lets the holder answer and attach, shows no figures, lasts seven days, dies when the request is closed. Anyone holding the link can use it; the practice is told so when it makes one.
+- Home-screen install: a manifest and an offline worker. The worker caches the page only; data always comes from the server.
+- The practice's colour: refused unless white text on it has contrast of 5.5 or more.
+- PDFs that carry their own data (Factur-X, ZUGFeRD) are read exactly and treated like any structured invoice.
+
 ### Left out, and why
 - Email and WhatsApp capture: needs an inbound mail domain or a messaging provider. Both are outside services.
-- Native apps and push notifications: need app-store accounts. The web app works on a phone.
-- No-login links: convenient, but anyone holding the link sees company figures.
-- Templates, recurring requests, message threads, firm logo and colours, payments: not built.
+- App-store apps and push notifications: need developer accounts and a push service.
+- Recurring requests, a practice logo, payments: not built.

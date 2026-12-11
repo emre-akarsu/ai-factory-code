@@ -32,7 +32,7 @@ def connect(path):
 
 
 ADDED = {"users": {"verified": "INTEGER NOT NULL DEFAULT 1", "totp_secret": "TEXT", "totp_on": "INTEGER NOT NULL DEFAULT 0", "totp_last": "INTEGER NOT NULL DEFAULT 0", "scope_id": "INTEGER"},
-         "invites": {"scope_id": "INTEGER"}}
+         "invites": {"scope_id": "INTEGER"}, "orgs": {"accent": "TEXT"}}
 
 
 def migrate(path, extra="", added=None):

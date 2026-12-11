@@ -36,7 +36,7 @@ def demo_data():
 
 if __name__ == "__main__":
     data = demo_data()
-    page = (HERE / "template.html").read_text().replace(' nonce="__NONCE__"', "").replace("/*DEMO*/null", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+    page = (HERE / "template.html").read_text().replace(' nonce="__NONCE__"', "").replace('<link rel="manifest" href="/manifest.webmanifest">\n', "").replace("/*DEMO*/null", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
     out = HERE / "dist"
     out.mkdir(exist_ok=True)
     (out / "index.html").write_text(page)

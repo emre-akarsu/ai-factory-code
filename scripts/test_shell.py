@@ -127,6 +127,10 @@ def main():
         check("page_policy_blocks_other_scripts", "script-src 'nonce-" in csp and "unsafe-eval" not in csp and "default-src 'none'" in csp and "frame-ancestors 'none'" in csp)
         check("page_nonce_matches", csp.split("'nonce-")[1].split("'")[0] in page.decode() and "__NONCE__" not in page.decode())
         check("safe_headers", page_headers["X-Content-Type-Options"] == "nosniff" and page_headers["X-Frame-Options"] == "DENY" and page_headers["Cache-Control"] == "no-store")
+        status, mh, body = app.handle("GET", "/manifest.webmanifest", {}, b"", "1.1.1.1")
+        check("app_manifest_served", status == 200 and json.loads(body)["display"] == "standalone" and json.loads(body)["icons"][0]["src"] == "/icon.svg" and "worker-src 'self'" in csp)
+        status, wh, body = app.handle("GET", "/sw.js", {}, b"", "1.1.1.1")
+        check("offline_worker_served_as_script", status == 200 and wh["Content-Type"] == "text/javascript" and b"navigate" in body and app.handle("GET", "/icon.svg", {}, b"", "1.1.1.1")[0] == 200)
         cid = json.loads(post("/api/sample", {}, auth)[2])["id"]
         db = store.connect(path)
         org = db.execute("SELECT org_id FROM users").fetchone()[0]

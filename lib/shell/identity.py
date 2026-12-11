@@ -239,7 +239,7 @@ def sign_in(db, cfg, email, password, code=None):
 def session(db, token):
     if not token:
         return None
-    row = db.execute("SELECT s.csrf, s.expires, u.id AS user_id, u.email, u.name, u.role, u.org_id, u.verified, u.totp_on, u.scope_id, o.name AS org_name, o.plan "
+    row = db.execute("SELECT s.csrf, s.expires, u.id AS user_id, u.email, u.name, u.role, u.org_id, u.verified, u.totp_on, u.scope_id, o.name AS org_name, o.plan, o.accent "
                      "FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=u.org_id WHERE s.token_hash=?",
                      (_digest(token),)).fetchone()
     if not row or row["expires"] < time.time():
@@ -254,6 +254,28 @@ def sign_out(db, token):
 def check_password(db, user_id, password):
     user = db.execute("SELECT pw, salt FROM users WHERE id=?", (user_id,)).fetchone()
     return bool(user) and hmac.compare_digest(hash_password(str(password or "")[:200], user["salt"]), user["pw"])
+
+
+def _luminance(hex_colour):
+    channel = lambda v: v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(int(hex_colour[i:i + 2], 16) / 255) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def set_accent(db, sess, colour):
+    """The practice's own colour for buttons and links. Refused unless white text on it stays easy to read."""
+    colour = str(colour or "").strip().lower()
+    if colour == "":
+        db.execute("UPDATE orgs SET accent=NULL WHERE id=?", (sess["org_id"],))
+        return None
+    if not re.fullmatch(r"#[0-9a-f]{6}", colour):
+        raise Refused(400, "bad_colour", "Give the colour as # and six letters or digits, like #0b6b57.")
+    contrast = 1.05 / (_luminance(colour) + 0.05)
+    if contrast < 5.5:
+        raise Refused(400, "bad_colour", f"That colour is too light: white text on it would be hard to read (contrast {contrast:.1f}, 5.5 needed). Pick a darker one.")
+    db.execute("UPDATE orgs SET accent=? WHERE id=?", (colour, sess["org_id"]))
+    audit.log(db, sess["org_id"], sess["user_id"], "practice_colour_changed", {"colour": colour})
+    return colour
 
 
 def create_invite(db, sess, role="staff", days=7, scope_id=None):

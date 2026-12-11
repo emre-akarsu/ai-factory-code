@@ -6,6 +6,8 @@
 <title>Year-end pack</title>
 <meta name="claude:search" content="A phone-sized app for a small accountancy practice. Sign in, add a client company, upload its invoices, bills, bank statements and payroll summary, read the checks the software raised, then review and approve the year-end pack: profit and loss, Corporation Tax, balance sheet and filing dates, with charts. Includes a sample company.">
 <link rel="icon" href="data:,">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b6b57">
 <style nonce="__NONCE__">
 /* One-screen app shell. Header and bottom tabs stay put; the middle scrolls. Figures sit in a mono face like a ledger. */
 :root{--bg:#f2f5f4;--surface:#ffffff;--ink:#15221e;--muted:#55645f;--line:#d6dedb;--accent:#0b6b57;--on-accent:#ffffff;--accent-soft:#dcefe9;--warn:#8a5200;--warn-soft:#fbeed3;--bad:#a3261f;--bad-soft:#f8dedb;--ok:#1c6b3a;--ok-soft:#dff1e4;--s1:#257de0;--s2:#f47230;--font-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
@@ -116,6 +118,10 @@ table.figs thead th{color:var(--muted);border-top:0}
 .kv div:first-child{border-top:0}
 .kv dt{color:var(--muted);flex:1;min-width:0}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:68%}.kv dd.num{white-space:nowrap;max-width:none}
 .upload{border:2px dashed var(--muted);border-radius:12px;padding:20px 16px;display:flex;flex-direction:column;gap:12px;align-items:stretch;text-align:center}
+.thread{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.thread li{padding:8px 10px;border-radius:10px;background:var(--bg);max-width:92%;overflow-wrap:anywhere}
+.thread li.mine{align-self:flex-end;background:var(--accent-soft)}
+.thread .who{display:block;color:var(--muted)}
 .code{font-family:var(--font-num);font-size:18px;background:var(--accent-soft);color:var(--ink);padding:10px 12px;border-radius:8px;overflow-wrap:anywhere;user-select:all}
 ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:6px}
 @media (min-width:900px){
@@ -275,6 +281,8 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   </div>
   <div class="card" id="client-card">
     <div class="row between"><h3>Ask the client</h3><span class="pill plain" id="cl-count"></span></div>
+    <div class="field"><label for="rq-template">A ready-made checklist</label><select id="rq-template"></select></div>
+    <button class="btn wide" id="b-template" type="button">Send the checklist to the client</button>
     <form id="f-request" novalidate class="view" style="gap:12px">
       <div class="field"><label for="rq-title">What do you need?</label><input id="rq-title" maxlength="120"></div>
       <div class="field"><label for="rq-detail">Details, in plain words</label><textarea id="rq-detail" maxlength="1000"></textarea></div>
@@ -371,6 +379,11 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   <div class="card"><h3>Dates that matter</h3><ol class="line" id="po-dates"></ol></div>
 </section>
 
+<section class="view" id="view-link" aria-labelledby="h-link" hidden>
+  <h2 class="sr" id="h-link">A question from your accountant</h2>
+  <div id="link-body" class="view"></div>
+</section>
+
 <section class="view" id="view-account" aria-labelledby="h-account" hidden>
   <h2 class="sr" id="h-account">Account</h2>
   <div class="card">
@@ -410,6 +423,13 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
       <p class="err" id="pw-err" role="alert" hidden></p>
       <button class="btn wide" type="submit">Change password</button>
     </form>
+  </div>
+  <div class="card" id="brand-card">
+    <h3>Practice colour</h3>
+    <p class="small muted">Used for buttons and links on your screens and your clients' screens, in the light theme. It must be dark enough for white text.</p>
+    <div class="field"><label for="br-colour">Colour</label><input id="br-colour" type="color" value="#0b6b57"></div>
+    <p class="err" id="br-err" role="alert" hidden></p>
+    <div class="row"><button class="btn primary" id="b-brand" type="button">Use this colour</button><button class="btn" id="b-brand-reset" type="button">Back to the standard colour</button></div>
   </div>
   <div class="card" id="audit-card">
     <div class="row between"><h3>Activity record</h3><span class="pill" id="audit-ok"></span></div>
@@ -512,6 +532,14 @@ function demo(method, path, body) {
 const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "clients", "upload", "checks", "report", "account", "portal"];
 async function route() {
   let r = location.hash.slice(1);
+  if (r.startsWith("link-") && !DEMO) {
+    for (const v of ALL) $("view-" + v).hidden = true;
+    $("view-link").hidden = false; $("tabs").hidden = true; flash("");
+    $("title").textContent = "Year-end pack"; $("sub").textContent = "A question from your accountant";
+    try { await loadLink(r.slice(5)); } catch (e) { fill($("link-body"), h("div", { class: "card" }, h("h3", null, "This link does not work"), h("p", { class: "small" }, e.message))); }
+    return;
+  }
+  $("view-link").hidden = true;
   if (!ALL.includes(r)) r = "clients";
   if (!S.me && !PUBLIC.includes(r)) r = "signin";
   if (S.me && (PUBLIC.includes(r) || r === "verify")) r = "clients";
@@ -520,13 +548,13 @@ async function route() {
   if (S.me && !client && r === "portal") r = "clients";
   if (S.me && S.me.verified === false) r = "verify";
   if (NEED_CLIENT.includes(r) && !current() && !(S.me && S.me.role === "client")) r = "clients";
-  if (location.hash !== "#" + r) { history.replaceState(null, "", "#" + r); }
+  if (location.hash !== "#" + r && !S.down) { history.replaceState(null, "", "#" + r); }       // with no connection, keep the address so a reload returns to the same place
   for (const v of ALL) $("view-" + v).hidden = v !== r;
   $("tabs").hidden = !S.me || r === "verify";
   if (r === "verify") $("v-note").textContent = "We sent a code to " + S.me.email + ". It works once, for one hour.";
   for (const a of document.querySelectorAll(".tabs a[data-for]")) a.hidden = !S.me || (a.dataset.for === "client") !== client;
   for (const a of document.querySelectorAll(".tabs a")) { if (a.dataset.view === r) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
-  if (Date.now() > sticky) flash("");
+  if (Date.now() > sticky) flash(S.down ? "Cannot reach the server. Check your connection, then reload." : "");
   header();
   $("main").scrollTop = 0;
   try {
@@ -540,7 +568,14 @@ async function route() {
   } catch (e) { flash(e.message); }
 }
 const current = () => S.companies.find((c) => c.id === S.cid) || null;
+function brand(accent) {
+  const root = document.documentElement.style, light = !matchMedia("(prefers-color-scheme: dark)").matches;
+  if (!accent || !light) { root.removeProperty("--accent"); root.removeProperty("--accent-soft"); return; }
+  const mix = [1, 3, 5].map((i) => Math.round(parseInt(accent.slice(i, i + 2), 16) * 0.14 + 255 * 0.86).toString(16).padStart(2, "0")).join("");
+  root.setProperty("--accent", accent); root.setProperty("--accent-soft", "#" + mix);
+}
 function header() {
+  brand(S.me ? S.me.accent : null);
   const c = current();
   $("title").textContent = S.me ? S.me.practice : "Year-end pack";
   $("sub").textContent = !S.me ? "For small accountancy practices" : S.me.role === "client" ? (S.portal ? S.portal.company.name : "") : c ? c.name + " · year to " + day(c.period_to) : "No client chosen";
@@ -559,7 +594,7 @@ function choose(id) { S.cid = id; S.pack = null; S.docs = []; S.open = null; S.d
 
 /* ---- sign in and sign up ---- */
 async function boot() {
-  try { const me = await api("GET", "/api/me"); S.me = me.signed_in === false ? null : me; } catch (e) { S.me = null; }
+  try { const me = await api("GET", "/api/me"); S.me = me.signed_in === false ? null : me; } catch (e) { S.me = null; S.down = !e.status; }
   if (S.me && S.me.role !== "client") { try { await loadClients(true); } catch (e) { /* shown on the clients view */ } }
   const saved = store.get("accountant-client");
   if (S.companies.some((c) => c.id === saved)) S.cid = saved; else if (S.companies.length === 1) S.cid = S.companies[0].id;
@@ -895,14 +930,28 @@ async function loadRequests() {
   fill($("rq-list"), out.requests.map((r) => h("li", null,
     h("div", { class: "row between" }, h("span", { class: "name" }, r.title), h("span", { class: "pill " + RQ[r.status][0] }, RQ[r.status][1])),
     r.detail ? h("span", { class: "small muted" }, r.detail) : null,
-    r.answer ? h("span", { class: "small" }, r.answered_by + ": " + r.answer) : null,
+    thread(r.messages, "practice"),
+    !r.messages.length && r.answer ? h("span", { class: "small" }, r.answered_by + ": " + r.answer) : null,
     r.documents.length ? h("span", { class: "small" }, "Sent with it: " + r.documents.join(", ")) : null,
-    h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: async () => { try { await api("POST", "/api/requests/" + r.id + (r.status === "closed" ? "/reopen" : "/close")); await loadRequests(); } catch (e) { flash(e.message); } } }, r.status === "closed" ? "Reopen" : "Close")))));
+    r.status === "closed" ? null : h("div", { class: "field" }, h("label", { for: "rp-" + r.id }, "Reply to the client"), h("textarea", { id: "rp-" + r.id, maxlength: 2000 })),
+    h("p", { class: "code", id: "lk-" + r.id, hidden: true }),
+    h("div", { class: "row" },
+      r.status === "closed" ? null : h("button", { class: "btn primary", type: "button", onclick: async () => { try { await api("POST", "/api/requests/" + r.id + "/reply", { text: $("rp-" + r.id).value }); await loadRequests(); } catch (e) { flash(e.message); } } }, "Reply"),
+      r.status === "closed" ? null : h("button", { class: "btn", type: "button", onclick: async () => { try { const out = await api("POST", "/api/requests/" + r.id + "/link"); const box = $("lk-" + r.id); box.textContent = location.origin + "/#link-" + out.token; box.hidden = false; flash("Anyone with this link can answer this one request for " + out.days + " days. Send it only to the client.", true); } catch (e) { flash(e.message); } } }, "Make a link that needs no sign-in"),
+      h("button", { class: "btn", type: "button", onclick: async () => { try { await api("POST", "/api/requests/" + r.id + (r.status === "closed" ? "/reopen" : "/close")); await loadRequests(); } catch (e) { flash(e.message); } } }, r.status === "closed" ? "Reopen" : "Close")))));
+  if (!$("rq-template").options.length) { const t = (await api("GET", "/api/request-templates")).templates; fill($("rq-template"), t.map((x) => h("option", { value: x.id }, x.name + " (" + x.items + (x.items === 1 ? " request)" : " requests)")))); }
 }
 $("f-request").addEventListener("submit", async (ev) => {
   ev.preventDefault(); fail("rq-err");
   try { await api("POST", "/api/companies/" + S.cid + "/requests", { title: $("rq-title").value, detail: $("rq-detail").value, due: $("rq-due").value }); ev.target.reset(); await loadRequests(); flash("Sent to the client.", true); }
   catch (e) { fail("rq-err", e); }
+});
+function thread(messages, mine) {
+  return messages.length ? h("ul", { class: "thread" }, messages.map((m) => h("li", { class: m.side === mine ? "mine" : "" }, h("span", { class: "who" }, m.by), m.text))) : null;
+}
+$("b-template").addEventListener("click", async () => {
+  try { const out = await api("POST", "/api/companies/" + S.cid + "/requests/from-template", { template: $("rq-template").value, due: $("rq-due").value }); await loadRequests(); flash(out.sent + " requests sent to the client.", true); }
+  catch (e) { flash(e.message); }
 });
 $("b-client-invite").addEventListener("click", async () => { try { const out = await api("POST", "/api/companies/" + S.cid + "/client-invites"); $("client-invite-code").textContent = out.code; $("client-invite-out").hidden = false; } catch (e) { flash(e.message); } });
 
@@ -921,9 +970,10 @@ function drawPortal() {
       r.detail ? h("p", { class: "small" }, r.detail) : null,
       h("p", { class: "small muted" }, "Asked by " + r.asked_by + (r.due ? ". Wanted by " + day(r.due) : "") + "."),
       r.documents.length ? h("p", { class: "small" }, "Attached: " + r.documents.join(", ")) : null,
+      thread(r.messages, "client"),
       r.status === "open" ? [h("div", { class: "field" }, h("label", { for: "an-" + r.id }, "Your answer"), note), attach, h("label", { class: "btn", for: "af-" + r.id }, "Attach a document"), err,
         h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", "/api/portal/requests/" + r.id + "/answer", { text: note.value }); await loadPortal(); flash("Sent to your accountant.", true); } catch (e) { err.textContent = e.message; err.hidden = false; } } }, "Send answer")]
-        : r.answer ? h("p", { class: "small" }, "You said: " + r.answer) : null);
+        : null);
   }) : h("div", { class: "card" }, h("h3", null, "Nothing is waiting for you"), h("p", { class: "small muted" }, "Your accountant will ask here if they need anything.")));
   const a = p.approval, done = a.given && !a.stale;
   fill($("po-approve"), !a.ready ? null : h("div", { class: "card" },
@@ -948,6 +998,27 @@ async function sendFiles(files, extra) {
 }
 for (const id of ["po-photo", "po-file"]) $(id).addEventListener("change", async (ev) => { const files = [...ev.target.files]; ev.target.value = ""; if (!files.length) return; try { await sendFiles(files); } catch (e) { $("po-progress").textContent = e.message; } });
 
+/* ---- one request, opened by a link with no sign-in ---- */
+async function loadLink(token) {
+  const base = "/api/link/" + token, out = await api("GET", base), r = out.request;
+  brand(out.accent);
+  $("title").textContent = out.practice; $("sub").textContent = out.company;
+  const err = h("p", { class: "err", role: "alert", hidden: true }), status = h("p", { class: "small", role: "status" });
+  const oops = (e) => { err.textContent = e.message; err.hidden = false; };
+  fill($("link-body"), h("div", { class: "card" },
+    h("div", { class: "row between" }, h("h3", null, r.title), h("span", { class: "pill " + (r.status === "open" ? "warn" : "ok") }, r.status === "open" ? "To do" : "Sent")),
+    r.detail ? h("p", { class: "small" }, r.detail) : null,
+    h("p", { class: "small muted" }, "Asked by " + r.asked_by + " at " + out.practice + (r.due ? ". Wanted by " + day(r.due) : "") + "."),
+    r.documents.length ? h("p", { class: "small" }, "Attached: " + r.documents.join(", ")) : null,
+    thread(r.messages, "client"),
+    h("div", { class: "field" }, h("label", { for: "lk-name" }, "Your name"), h("input", { id: "lk-name", autocomplete: "name" })),
+    h("div", { class: "field" }, h("label", { for: "lk-text" }, "Your answer"), h("textarea", { id: "lk-text", maxlength: 2000 })),
+    h("input", { class: "sr", id: "lk-file", type: "file", accept: ".pdf,.png,.jpg,.jpeg,.xml,.csv", onchange: async (ev) => { const f = ev.target.files[0]; if (!f) return; status.textContent = "Sending the document"; try { const res = await api("POST", base + "/documents", null, f); const bad = res.results.filter((x) => x.status === "Could not be used"); await loadLink(token); if (bad.length) flash(bad[0].why[0] || "That file could not be used."); } catch (e) { oops(e); } } }),
+    h("label", { class: "btn", for: "lk-file" }, "Attach a document"), err, status,
+    h("button", { class: "btn primary wide", type: "button", onclick: async () => { try { await api("POST", base + "/answer", { name: $("lk-name").value, text: $("lk-text").value }); await loadLink(token); flash("Sent to your accountant. Thank you.", true, true); } catch (e) { oops(e); } } }, "Send answer"),
+    h("p", { class: "small muted" }, "This link opens this one question only. It stops working after seven days or when your accountant closes the question.")));
+}
+
 /* ---- account ---- */
 async function loadAccount() {
   const me = S.me, owner = me.role === "owner";
@@ -958,7 +1029,7 @@ async function loadAccount() {
   const team = me.role === "client" ? [] : (await api("GET", "/api/members")).members;
   fill($("team"), team.map((m) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, m.name), h("span", { class: "pill plain" }, m.role === "owner" ? "Owner" : "Staff")), h("span", { class: "small muted" }, m.email),
     owner && m.email !== me.email && !DEMO ? h("div", { class: "row" }, twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/members/" + m.id); await loadAccount(); })) : null)));
-  $("security-card").hidden = !!DEMO;
+  $("security-card").hidden = !!DEMO; $("brand-card").hidden = !owner || !!DEMO; if (me.accent) $("br-colour").value = me.accent;
   const on = !!me.two_step, st = $("ts-status");
   st.className = "pill " + (on ? "ok" : "plain"); st.textContent = on ? "Two-step on" : "Password only";
   $("ts-off").hidden = on; $("ts-on").hidden = !on; if (!on) $("ts-codes").hidden = true;
@@ -994,6 +1065,10 @@ $("f-password").addEventListener("submit", async (ev) => {
   try { await api("POST", "/api/password", { current: $("pw-current").value, new: $("pw-new").value }); ev.target.reset(); flash("Password changed. Other devices have been signed out.", true); }
   catch (e) { fail("pw-err", e); }
 });
+for (const [id, pick] of [["b-brand", () => $("br-colour").value], ["b-brand-reset", () => ""]]) $(id).addEventListener("click", async () => {
+  fail("br-err");
+  try { const out = await api("POST", "/api/practice/colour", { accent: pick() }); S.me.accent = out.accent; header(); flash(out.accent ? "Colour changed." : "Back to the standard colour.", true); } catch (e) { fail("br-err", e); }
+});
 let armedDelete = false;
 $("b-delete").addEventListener("click", async (ev) => {
   fail("del-err");
@@ -1002,6 +1077,7 @@ $("b-delete").addEventListener("click", async (ev) => {
   catch (e) { fail("del-err", e); }
 });
 
+if (!DEMO && "serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("/sw.js").catch(() => { /* the app works without it */ });
 window.addEventListener("hashchange", route);
 boot();
 </script>
