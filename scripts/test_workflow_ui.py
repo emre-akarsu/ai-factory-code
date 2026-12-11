@@ -519,7 +519,7 @@ def client_flow(pw, args):
     payroll.get_by_role("button", name="Make a link that needs no sign-in").click()
     payroll.locator(".code").wait_for(state="visible")
     url = payroll.locator(".code").text_content()
-    check("link_made_for_one_request", "/#link-" in url and "7 days" in staff.locator("#flash").text_content())
+    check("link_made_for_one_request", "/app#link-" in url and "7 days" in staff.locator("#flash").text_content())
     guest = phone().new_page()
     guest.on("pageerror", lambda e: errors.append(str(e)))
     guest.goto(url); view(guest, "link")
@@ -597,6 +597,126 @@ def client_flow(pw, args):
     browser.close()
 
 
+def business(pw, args):
+    """The parts around the product: website, sign-up from it, getting started, membership, support, and the operator's screen. Needs --db for the operator command."""
+    import sqlite3
+    import subprocess
+    from lib.shell import identity
+    browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    wide = lambda: browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme=args.scheme, locale="en-GB")
+    phone = lambda: browser.new_context(viewport=RULES["viewport"], color_scheme=args.scheme, device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB")
+    root, errors, stamp = args.url.rsplit("/app", 1)[0], [], str(int(time.time() * 1000))[-8:]
+    shot = lambda page, name: page.screenshot(path=str(pathlib.Path(args.shots) / f"{name}.png")) if args.shots else None
+
+    # -- the website, on a phone and on a wide screen
+    page = phone().new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)) if "boom for the test" not in str(e) else None)
+    page.goto(root + "/")
+    check("website_home", "Draft year-end packs" in page.locator("h1").text_content() and page.get_by_role("link", name="Start a free trial").first.get_attribute("href") == "/app#signup")
+    ui_rules(page, "site_home_phone")
+    shot(page, "site-home-phone")
+    page.goto(root + "/pricing")
+    check("website_pricing_shows_limits_and_no_invented_price", "Price to be set" in page.locator("main").text_content() and "Up to 200 clients" in page.locator("main").text_content())
+    ui_rules(page, "site_pricing_phone")
+    page.goto(root + "/help"); page.locator("details").first.click()
+    check("website_help", page.locator("details").count() >= 9 and page.locator("details p").first.is_visible())
+    page.goto(root + "/privacy")
+    check("legal_pages_marked_as_drafts", "Draft. Not yet reviewed by a solicitor" in page.locator("main").text_content())
+    page.goto(root + "/contact")
+    ui_rules(page, "site_contact_phone")
+    page.fill("#name", "Vera Visitor"); page.fill("#email", "vera@nodot"); page.fill("#subject", "Before I sign up"); page.fill("#body", "Do you handle VAT?"); page.click("button[type=submit]")
+    check("contact_form_refuses_a_bad_address_and_keeps_the_text", "valid email address" in page.locator("main").text_content() and page.input_value("#body") == "Do you handle VAT?")
+    page.fill("#email", f"vera{stamp}@example.com"); page.click("button[type=submit]")
+    check("contact_form_sends", "Thank you" in page.locator("h1").text_content())
+    big = wide().new_page(); big.goto(root + "/")
+    ui_rules(big, "site_home_wide")
+    shot(big, "site-home-wide")
+
+    # -- sign up from the website; getting started
+    page.goto(root + "/"); page.get_by_role("link", name="Start a free trial").first.click()
+    view(page, "signup")
+    owner = f"first{stamp}@example.com"
+    page.fill("#su-name", "Fay First"); page.fill("#su-email", owner); page.fill("#su-password", "a long enough passphrase"); page.fill("#su-practice", "First Steps & Co"); page.click("#f-signup button[type=submit]")
+    view(page, "clients"); page.locator("#onb-card").wait_for(state="visible")
+    check("getting_started_list_shown", page.locator("#onb-count").text_content() == "0 of 6 done" and page.locator("#onb-list > li").count() == 6)
+    ui_rules(page, "getting_started")
+    shot(page, "getting-started")
+    page.click("#b-sample"); view(page, "upload"); wait(page, "document.getElementById('doc-total').textContent.includes('files')")
+    page.click(".tabs a[data-view=clients]"); view(page, "clients")
+    wait(page, "document.getElementById('onb-count').textContent === '2 of 6 done'")
+    check("getting_started_ticks_itself", page.locator("#onb-list .pill.ok").count() == 2)
+
+    # -- membership, practice details, help and support
+    page.click(".tabs a[data-view=account]"); view(page, "account")
+    wait(page, "document.getElementById('mb-status').textContent.includes('free trial')")
+    check("membership_shows_trial_and_usage", "30 days of the free trial left" in page.locator("#mb-status").text_content() and "1 of 3 clients used" in page.locator("#mb-usage").text_content() and "Price to be set" in page.locator("#mb-plans").text_content())
+    page.fill("#mb-note", "Ten clients by March"); page.click("#b-plan")
+    wait(page, "document.getElementById('mb-plans').textContent.includes('You have asked')")
+    check("plan_change_asked", page.locator("#b-plan").is_hidden())
+    page.fill("#pr-name", "First Steps and Partners"); page.click("#b-practice")
+    wait(page, "document.getElementById('title').textContent === 'First Steps and Partners'")
+    check("practice_renamed", True)
+    check("help_inside_the_app", page.locator("#help-list details").count() >= 7)
+    page.click("#f-support button[type=submit]"); page.locator("#sp-err").wait_for(state="visible")
+    page.fill("#sp-subject", "Zip upload"); page.fill("#sp-body", "My zip was refused. Why?"); page.click("#f-support button[type=submit]")
+    wait(page, "document.getElementById('sp-list').textContent.includes('Waiting for us')")
+    check("support_request_sent", True)
+    ui_rules(page, "account_business")
+    refused = page.evaluate("fetch('/api/admin/overview').then(r => r.status)")
+    check("practice_cannot_open_the_operator_screen", refused == 403 and page.locator(".tabs a[data-view=operator]").is_hidden(), f"status={refused}")
+    page.evaluate("setTimeout(() => { throw new Error('boom for the test'); }, 0)"); page.wait_for_timeout(500)
+
+    # -- the operator: made by command, must have two-step sign-in
+    op = wide().new_page()
+    op.on("pageerror", lambda e: errors.append(str(e)))
+    op.goto(args.url)
+    op_email = f"operator{stamp}@example.com"
+    sign_up(op, "Olly Operator", op_email, "operator long passphrase", practice="The Service")
+    view(op, "clients")
+    made = subprocess.run([sys.executable, str(ROOT / "scripts" / "admin.py"), "--db", args.db, "make-operator", "--email", op_email], capture_output=True, text=True)
+    op.reload(); view(op, "clients")
+    early = op.evaluate("fetch('/api/admin/overview').then(r => r.status)")
+    check("operator_needs_two_step_sign_in", made.returncode == 0 and early == 403, f"status={early}")
+    op.click(".tabs a[data-view=account]"); view(op, "account"); wait(op, "document.getElementById('ts-status').textContent === 'Password only'")
+    op.click("#b-ts-setup"); op.locator("#ts-secret").wait_for(state="visible")
+    op.fill("#ts-code", identity.totp_now(op.locator("#ts-secret").text_content().replace(" ", ""))); op.click("#b-ts-on"); op.locator("#ts-recovery").wait_for(state="visible")
+    op.click(".tabs a[data-view=operator]"); view(op, "operator")
+    wait(op, "document.getElementById('op-practices').children.length >= 2")
+    text = op.locator("#view-operator").text_content()
+    check("operator_sees_requests_and_counts", "First Steps and Partners asks for the practice plan" in text and "Ten clients by March" in text and "Before I sign up" in text and "Zip upload" in text and "340 documents" in text)
+    check("operator_sees_app_errors", "boom for the test" in op.locator("#op-errors").text_content())
+    check("operator_screen_has_no_way_into_a_practice", op.locator("#view-operator a").count() == 0)
+    ui_rules(op, "operator_wide")
+    shot(op, "operator-wide")
+    op.locator("#op-plans").get_by_role("button", name="Approve").click()
+    wait(op, "document.getElementById('op-plans').textContent.includes('None waiting')")
+    ticket = op.locator("#op-tickets > li", has_text="Zip upload")
+    ticket.locator("textarea").fill("Zips over 30 MB are refused. Split it in two."); ticket.get_by_role("button", name="Send reply").click()
+    wait(op, "document.getElementById('op-tickets').textContent.includes('You replied: Zips over 30 MB')")
+    page.reload(); view(page, "account")
+    wait(page, "document.getElementById('mb-plan').textContent === 'Practice'")
+    wait(page, "document.getElementById('sp-list').textContent.includes('Support:')")
+    check("practice_moved_to_the_paid_plan", "200 clients used" in page.locator("#mb-usage").text_content() and "Support: Zips over 30 MB" in page.locator("#sp-list").text_content())
+
+    # -- a trial that has run out: read, do not add
+    late = phone().new_page()
+    late.goto(args.url)
+    sign_up(late, "Lena Late", f"late{stamp}@example.com", "a long enough passphrase", practice="Late & Co")
+    view(late, "clients")
+    late.click("#b-sample"); view(late, "upload"); wait(late, "document.getElementById('doc-total').textContent.includes('files')")
+    db = sqlite3.connect(args.db); db.execute("UPDATE orgs SET trial_ends=1 WHERE name='Late & Co'"); db.commit(); db.close()
+    late.reload(); view(late, "upload")
+    wait(late, "!document.getElementById('notice').hidden")
+    check("ended_trial_is_announced", "free trial has ended" in late.locator("#notice").text_content())
+    late.click(".tabs a[data-view=report]"); view(late, "report"); wait(late, "document.getElementById('kpis').children.length === 4")
+    late.click(".tabs a[data-view=clients]"); view(late, "clients")
+    late.click("#b-sample-vat"); late.locator("#flash").wait_for(state="visible")
+    check("ended_trial_can_read_but_not_add", "trial has ended" in late.locator("#flash").text_content())
+    ui_rules(late, "trial_ended")
+    check("no_script_errors", not errors, f"errors={len(errors)}" + (f" first={errors[0][:120]}" if errors else ""))
+    browser.close()
+
+
 def demo(pw, args):
     browser = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
     page = browser.new_context(viewport=RULES["viewport"], device_scale_factor=2, is_mobile=True, has_touch=True, locale="en-GB").new_page()
@@ -635,6 +755,7 @@ def main():
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--security", action="store_true")
     parser.add_argument("--client", action="store_true")
+    parser.add_argument("--business", action="store_true")
     parser.add_argument("--db")
     parser.add_argument("--shots")
     args = parser.parse_args()
@@ -648,13 +769,15 @@ def main():
             security(pw, args)
         elif args.client:
             client_flow(pw, args)
+        elif args.business:
+            business(pw, args)
         elif args.full:
             files, exp = make_company.generate(7)
             with tempfile.TemporaryDirectory() as tmp:
                 full(pw, args, files, exp, tmp)
         else:
             quick(pw, args)
-    print(f"workflow_ui mode={'demo' if args.demo else 'client' if args.client else 'security' if args.security else 'full' if args.full else 'quick'} scheme={args.scheme} status={'pass' if not bad else 'fail'} failed={bad}")
+    print(f"workflow_ui mode={'demo' if args.demo else 'business' if args.business else 'client' if args.client else 'security' if args.security else 'full' if args.full else 'quick'} scheme={args.scheme} status={'pass' if not bad else 'fail'} failed={bad}")
     return 1 if bad else 0
 
 

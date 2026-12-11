@@ -135,7 +135,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   body:has(#tabs[hidden]) main{grid-column:1/-1}
   main>.view{max-width:1120px}
   main>#view-signin,main>#view-signup,main>#view-reset,main>#view-verify{max-width:460px}
-  main>#view-report,main>#view-portal,main>#view-account,main>#view-clients,#chk-list,#client-list,#po-requests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  main>#view-report,main>#view-portal,main>#view-account,main>#view-clients,main>#view-operator,#chk-list,#client-list,#po-requests{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   main>#view-report>#steps,main>#view-report>#kpis,main>#view-clients>#client-list,main>#view-portal>#po-requests,main>#view-portal>#po-approve,.span{grid-column:1/-1}
   #kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
   #steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;align-items:start}
@@ -212,6 +212,12 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
 
 <section class="view" id="view-clients" aria-labelledby="h-clients" hidden>
   <h2 class="sr" id="h-clients">Clients</h2>
+  <div class="card span" id="onb-card" hidden>
+    <div class="row between"><h3>Getting started</h3><span class="pill plain" id="onb-count"></span></div>
+    <div class="split" id="onb-bar" role="img" aria-label=""></div>
+    <ul class="list" id="onb-list"></ul>
+    <button class="btn wide" id="b-onb-hide" type="button">Hide this list</button>
+  </div>
   <div id="client-list" class="view"></div>
   <div class="card">
     <h3>Try it with sample data</h3>
@@ -384,12 +390,48 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   <div id="link-body" class="view"></div>
 </section>
 
+<section class="view" id="view-operator" aria-labelledby="h-operator" hidden>
+  <h2 class="sr" id="h-operator">Operator</h2>
+  <div class="tiles span" id="op-totals"></div>
+  <div class="card"><h3>Plan requests</h3><ul class="list" id="op-plans"></ul></div>
+  <div class="card"><h3>Support requests</h3><ul class="list" id="op-tickets"></ul></div>
+  <div class="card span"><h3>Practices</h3><p class="small muted">Counts only. A practice's documents and figures cannot be opened from here.</p><ul class="list" id="op-practices"></ul></div>
+  <div class="card span"><h3>Errors reported by the app</h3><ul class="list" id="op-errors"></ul></div>
+</section>
+
 <section class="view" id="view-account" aria-labelledby="h-account" hidden>
   <h2 class="sr" id="h-account">Account</h2>
   <div class="card">
     <h3 id="acc-practice"></h3>
     <dl class="kv stack" id="acc-facts"></dl>
     <button class="btn wide" id="b-signout" type="button">Sign out</button>
+  </div>
+  <div class="card" id="member-card">
+    <div class="row between"><h3>Membership</h3><span class="pill" id="mb-plan"></span></div>
+    <p class="small" id="mb-status"></p>
+    <div class="split" id="mb-bar" role="img" aria-label=""></div>
+    <p class="small muted" id="mb-usage"></p>
+    <ul class="list" id="mb-plans"></ul>
+    <div class="field" id="mb-note-field"><label for="mb-note">Anything we should know (optional)</label><textarea id="mb-note" maxlength="500"></textarea></div>
+    <p class="err" id="mb-err" role="alert" hidden></p>
+    <button class="btn primary wide" id="b-plan" type="button">Ask to move to the Practice plan</button>
+  </div>
+  <div class="card" id="practice-card">
+    <h3>Practice details</h3>
+    <div class="field"><label for="pr-name">Practice name, as your clients see it</label><input id="pr-name" maxlength="120"></div>
+    <p class="err" id="pr-err" role="alert" hidden></p>
+    <button class="btn wide" id="b-practice" type="button">Save the name</button>
+  </div>
+  <div class="card" id="support-card">
+    <h3>Help and support</h3>
+    <div id="help-list"></div>
+    <form id="f-support" novalidate class="view" style="gap:12px">
+      <div class="field"><label for="sp-subject">Ask us: subject</label><input id="sp-subject" maxlength="120"></div>
+      <div class="field"><label for="sp-body">What happened, or what do you need?</label><textarea id="sp-body" maxlength="4000"></textarea></div>
+      <p class="err" id="sp-err" role="alert" hidden></p>
+      <button class="btn wide" type="submit">Send to support</button>
+    </form>
+    <ul class="list" id="sp-list"></ul>
   </div>
   <div class="card" id="team-card">
     <h3>Team</h3>
@@ -453,6 +495,7 @@ ul.plain{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:c
   <a href="#checks" data-view="checks" data-for="staff"><span>Checks</span><span class="count" id="tab-checks"></span></a>
   <a href="#report" data-view="report" data-for="staff"><span>Report</span><span class="count" id="tab-report"></span></a>
   <a href="#account" data-view="account"><span>Account</span><span class="count"></span></a>
+  <a href="#operator" data-view="operator" data-for="operator"><span>Operator</span><span class="count" id="tab-operator"></span></a>
 </nav>
 
 <script nonce="__NONCE__">
@@ -529,7 +572,7 @@ function demo(method, path, body) {
 }
 
 /* ---- routes ---- */
-const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "clients", "upload", "checks", "report", "account", "portal"];
+const PUBLIC = ["signin", "signup", "reset"], NEED_CLIENT = ["upload", "checks", "report"], ALL = ["signin", "signup", "reset", "verify", "clients", "upload", "checks", "report", "account", "portal", "operator"];
 async function route() {
   let r = location.hash.slice(1);
   if (r.startsWith("link-") && !DEMO) {
@@ -546,13 +589,14 @@ async function route() {
   const client = S.me && S.me.role === "client";
   if (client && !["portal", "account"].includes(r)) r = "portal";
   if (S.me && !client && r === "portal") r = "clients";
+  if (r === "operator" && !(S.me && S.me.operator)) r = S.me ? "clients" : "signin";
   if (S.me && S.me.verified === false) r = "verify";
   if (NEED_CLIENT.includes(r) && !current() && !(S.me && S.me.role === "client")) r = "clients";
   if (location.hash !== "#" + r && !S.down) { history.replaceState(null, "", "#" + r); }       // with no connection, keep the address so a reload returns to the same place
   for (const v of ALL) $("view-" + v).hidden = v !== r;
   $("tabs").hidden = !S.me || r === "verify";
   if (r === "verify") $("v-note").textContent = "We sent a code to " + S.me.email + ". It works once, for one hour.";
-  for (const a of document.querySelectorAll(".tabs a[data-for]")) a.hidden = !S.me || (a.dataset.for === "client") !== client;
+  for (const a of document.querySelectorAll(".tabs a[data-for]")) a.hidden = !S.me || (a.dataset.for === "operator" ? !S.me.operator : (a.dataset.for === "client") !== client);
   for (const a of document.querySelectorAll(".tabs a")) { if (a.dataset.view === r) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   if (Date.now() > sticky) flash(S.down ? "Cannot reach the server. Check your connection, then reload." : "");
   header();
@@ -564,6 +608,7 @@ async function route() {
     if (r === "checks" || r === "report") await loadPack();
     if (r === "account") await loadAccount();
     if (r === "portal") await loadPortal();
+    if (r === "operator") await loadOperator();
     if (r === "checks") await loadRequests();
   } catch (e) { flash(e.message); }
 }
@@ -579,8 +624,9 @@ function header() {
   const c = current();
   $("title").textContent = S.me ? S.me.practice : "Year-end pack";
   $("sub").textContent = !S.me ? "For small accountancy practices" : S.me.role === "client" ? (S.portal ? S.portal.company.name : "") : c ? c.name + " · year to " + day(c.period_to) : "No client chosen";
-  const n = $("notice");
-  n.hidden = !DEMO;
+  const n = $("notice"), over = S.me && S.me.plan === "trial" && S.me.trial_ends && S.me.trial_ends * 1000 < Date.now();
+  n.hidden = !DEMO && !over;
+  if (over) n.textContent = "The free trial has ended. You can still read and export everything. The practice owner can ask to change plan on the Account screen.";
   if (DEMO) n.textContent = "Demo with sample data for an invented company. Sign-in and uploads work on the self-hosted server. Figures come from fixed rules, not an AI model. Nothing is filed.";
 }
 function tabs() {
@@ -660,6 +706,7 @@ async function loadClients(quiet) {
       S.me.role === "owner" ? twoTap("Delete", "Tap again to delete", async () => { await api("DELETE", "/api/companies/" + c.id); if (S.cid === c.id) S.cid = null; await loadClients(); header(); tabs(); }) : null)))
     : h("div", { class: "card" }, h("h3", null, "No clients yet"), h("p", { class: "small muted" }, "Add a client below, or load the sample company to see how it works.")));
   header(); tabs();
+  if (!DEMO) loadOnboarding().catch(() => { $("onb-card").hidden = true; });
 }
 function twoTap(label, sure, action) {
   let armed = false;
@@ -921,6 +968,70 @@ function drawSteps() {
   }));
 }
 
+/* ---- first steps for a new practice ---- */
+async function loadOnboarding() {
+  const o = await api("GET", "/api/onboarding");
+  $("onb-card").hidden = o.hidden; if (o.hidden) return;
+  $("onb-count").textContent = o.done + " of " + o.total + " done";
+  fill($("onb-bar"), h("span", { style: "flex:" + o.done + ";background:var(--ok)" }), h("span", { style: "flex:" + (o.total - o.done) }));
+  $("onb-bar").setAttribute("aria-label", o.done + " of " + o.total + " first steps done");
+  fill($("onb-list"), o.steps.map((x) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, x.title), h("span", { class: "pill " + (x.done ? "ok" : "plain") }, x.done ? "Done" : "To do")),
+    h("span", { class: "small muted" }, x.detail), x.done || x.go === "clients" ? null : h("div", { class: "row" }, h("a", { class: "btn", href: "#" + x.go }, "Go there")))));
+  $("b-onb-hide").hidden = S.me.role !== "owner";
+}
+$("b-onb-hide").addEventListener("click", async () => { try { await api("POST", "/api/onboarding/hide"); $("onb-card").hidden = true; } catch (e) { flash(e.message); } });
+
+/* ---- membership, help and support ---- */
+async function loadMembership() {
+  const m = await api("GET", "/api/membership"), owner = S.me.role === "owner";
+  const pill = $("mb-plan"); pill.className = "pill " + (m.ended ? "bad" : "plain"); pill.textContent = m.plan_name;
+  $("mb-status").textContent = m.ended ? "The free trial has ended. Everything is still here to read and export, but nothing can be added."
+    : m.days_left !== null ? m.days_left + (m.days_left === 1 ? " day" : " days") + " of the free trial left." : "Your practice is on the " + m.plan_name + " plan.";
+  const used = m.usage.clients, cap = m.limits.clients;
+  fill($("mb-bar"), h("span", { style: "flex:" + Math.min(used, cap) + ";background:var(--accent)" }), h("span", { style: "flex:" + Math.max(0, cap - used) }));
+  $("mb-bar").setAttribute("aria-label", used + " of " + cap + " clients used");
+  $("mb-usage").textContent = used + " of " + cap + " clients used, " + m.usage.documents + " documents stored.";
+  const asked = m.request && m.request.status === "pending";
+  fill($("mb-plans"), m.plans.filter((x) => x.id !== m.plan).map((x) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, x.name + " plan"), h("span", { class: "num" }, x.price ? "£" + x.price + " a month" : "Price to be set")),
+    h("span", { class: "small muted" }, "Up to " + x.clients + " clients, " + x.documents_per_client.toLocaleString("en-GB") + " documents each."))),
+    m.request ? h("li", null, h("span", { class: "small" }, m.request.status === "pending" ? "You have asked to move to the " + m.request.plan + " plan. We will be in touch to arrange it." : "Your last request was " + m.request.status + ".")) : null);
+  const can = owner && !asked && m.plans.some((x) => x.id !== m.plan);
+  $("b-plan").hidden = !can; $("mb-note-field").hidden = !can;
+}
+$("b-plan").addEventListener("click", async () => { fail("mb-err"); try { await api("POST", "/api/membership/request", { plan: "practice", note: $("mb-note").value }); $("mb-note").value = ""; await loadMembership(); flash("Request sent. We will be in touch.", true); } catch (e) { fail("mb-err", e); } });
+$("b-practice").addEventListener("click", async () => { fail("pr-err"); try { const out = await api("POST", "/api/practice", { name: $("pr-name").value }); S.me.practice = out.practice; header(); flash("Name saved.", true); } catch (e) { fail("pr-err", e); } });
+async function loadSupport() {
+  const who = S.me.role === "client" ? "client" : "practice";
+  const items = (await api("GET", "/api/help")).items.filter((x) => x.for === who || x.for === "both");
+  fill($("help-list"), items.map((x) => h("details", { class: "table" }, h("summary", null, x.q), h("p", { class: "small", style: "margin-bottom:12px" }, x.a))));
+  const mine = (await api("GET", "/api/support")).tickets;
+  fill($("sp-list"), mine.map((t) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, t.subject), h("span", { class: "pill " + (t.status === "open" ? "warn" : "ok") }, t.status === "open" ? "Waiting for us" : t.status === "answered" ? "Answered" : "Closed")),
+    h("span", { class: "small muted" }, t.body), t.reply ? h("span", { class: "small" }, "Support: " + t.reply) : null)));
+}
+$("f-support").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); fail("sp-err");
+  try { await api("POST", "/api/support", { subject: $("sp-subject").value, body: $("sp-body").value }); ev.target.reset(); await loadSupport(); flash("Sent. We reply here and by email.", true); } catch (e) { fail("sp-err", e); }
+});
+
+/* ---- the operator's screen ---- */
+async function loadOperator() {
+  const o = await api("GET", "/api/admin/overview"), when = (t) => t ? new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "never";
+  const act = (path, body) => async () => { try { await api("POST", path, body ? body() : {}); await loadOperator(); } catch (e) { flash(e.message); } };
+  $("tab-operator").textContent = (o.totals.open_tickets + o.totals.plan_requests) || "";
+  fill($("op-totals"), [["Practices", o.totals.practices], ["On trial", o.totals.on_trial], ["Plan requests", o.totals.plan_requests], ["Open support", o.totals.open_tickets]].map(([k, v]) => h("div", { class: "tile" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v))));
+  fill($("op-plans"), o.plan_requests.length ? o.plan_requests.map((r) => h("li", null, h("span", { class: "name" }, r.practice + " asks for the " + r.plan + " plan"), h("span", { class: "small muted" }, r.by_name + ", " + when(r.at) + (r.note ? ": " + r.note : "")),
+    h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: act("/api/admin/plan-requests/" + r.id + "/approve") }, "Approve"), h("button", { class: "btn", type: "button", onclick: act("/api/admin/plan-requests/" + r.id + "/decline") }, "Decline"))))
+    : h("li", null, h("span", { class: "small muted" }, "None waiting.")));
+  fill($("op-tickets"), o.tickets.length ? o.tickets.map((t) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, t.subject), h("span", { class: "pill " + (t.status === "open" ? "warn" : "ok") }, t.status === "open" ? "Open" : t.status === "answered" ? "Answered" : "Closed")),
+    h("span", { class: "small muted" }, t.name + " <" + t.email + ">, " + t.practice + ", " + when(t.at)), h("span", { class: "small" }, t.body), t.reply ? h("span", { class: "small" }, "You replied: " + t.reply) : null,
+    t.status === "closed" ? null : [h("div", { class: "field" }, h("label", { for: "tk-" + t.id }, "Reply"), h("textarea", { id: "tk-" + t.id, maxlength: 4000 })),
+      h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: act("/api/admin/tickets/" + t.id + "/reply", () => ({ text: $("tk-" + t.id).value })) }, "Send reply"), h("button", { class: "btn", type: "button", onclick: act("/api/admin/tickets/" + t.id + "/close") }, "Close"))]))
+    : h("li", null, h("span", { class: "small muted" }, "None.")));
+  fill($("op-practices"), o.practices.map((x) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, x.name), h("span", { class: "pill plain" }, x.plan + (x.trial_days_left !== null ? ", " + x.trial_days_left + " days left" : ""))),
+    h("span", { class: "small muted" }, x.people + " people, " + x.clients + " clients, " + x.documents + " documents. Last active " + when(x.last_activity) + "."))));
+  fill($("op-errors"), o.errors.length ? o.errors.map((x) => h("li", null, h("span", { class: "small" }, x.message), h("span", { class: "small muted" }, x.place + ", " + when(x.at)))) : h("li", null, h("span", { class: "small muted" }, "None reported.")));
+}
+
 /* ---- the practice asking its client ---- */
 const RQ = { open: ["warn", "Waiting for the client"], answered: ["ok", "Answered"], closed: ["plain", "Closed"] };
 async function loadRequests() {
@@ -937,7 +1048,7 @@ async function loadRequests() {
     h("p", { class: "code", id: "lk-" + r.id, hidden: true }),
     h("div", { class: "row" },
       r.status === "closed" ? null : h("button", { class: "btn primary", type: "button", onclick: async () => { try { await api("POST", "/api/requests/" + r.id + "/reply", { text: $("rp-" + r.id).value }); await loadRequests(); } catch (e) { flash(e.message); } } }, "Reply"),
-      r.status === "closed" ? null : h("button", { class: "btn", type: "button", onclick: async () => { try { const out = await api("POST", "/api/requests/" + r.id + "/link"); const box = $("lk-" + r.id); box.textContent = location.origin + "/#link-" + out.token; box.hidden = false; flash("Anyone with this link can answer this one request for " + out.days + " days. Send it only to the client.", true); } catch (e) { flash(e.message); } } }, "Make a link that needs no sign-in"),
+      r.status === "closed" ? null : h("button", { class: "btn", type: "button", onclick: async () => { try { const out = await api("POST", "/api/requests/" + r.id + "/link"); const box = $("lk-" + r.id); box.textContent = location.origin + "/app#link-" + out.token; box.hidden = false; flash("Anyone with this link can answer this one request for " + out.days + " days. Send it only to the client.", true); } catch (e) { flash(e.message); } } }, "Make a link that needs no sign-in"),
       h("button", { class: "btn", type: "button", onclick: async () => { try { await api("POST", "/api/requests/" + r.id + (r.status === "closed" ? "/reopen" : "/close")); await loadRequests(); } catch (e) { flash(e.message); } } }, r.status === "closed" ? "Reopen" : "Close")))));
   if (!$("rq-template").options.length) { const t = (await api("GET", "/api/request-templates")).templates; fill($("rq-template"), t.map((x) => h("option", { value: x.id }, x.name + " (" + x.items + (x.items === 1 ? " request)" : " requests)")))); }
 }
@@ -1023,12 +1134,16 @@ async function loadLink(token) {
 async function loadAccount() {
   const me = S.me, owner = me.role === "owner";
   $("acc-practice").textContent = me.practice;
+  for (const id of ["b-invite", "audit-card", "danger-card", "brand-card", "practice-card"]) $(id).hidden = !owner || !!DEMO;      // owner-only parts are hidden before anything is fetched
+  $("member-card").hidden = me.role === "client" || !!DEMO;
   fill($("acc-facts"), (me.role === "client" ? [["Signed in as", me.name], ["Email", me.email], ["Role", "Client of " + me.practice]] : [["Signed in as", me.name], ["Email", me.email], ["Role", owner ? "Owner" : "Staff"], ["Plan", me.plan === "trial" ? "Trial" : me.plan], ["Clients allowed", (me.limits || {}).clients || S.limit]])
     .map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v))));
   $("team-card").hidden = me.role === "client";
   const team = me.role === "client" ? [] : (await api("GET", "/api/members")).members;
   fill($("team"), team.map((m) => h("li", null, h("div", { class: "row between" }, h("span", { class: "name" }, m.name), h("span", { class: "pill plain" }, m.role === "owner" ? "Owner" : "Staff")), h("span", { class: "small muted" }, m.email),
     owner && m.email !== me.email && !DEMO ? h("div", { class: "row" }, twoTap("Remove", "Tap again to remove", async () => { await api("DELETE", "/api/members/" + m.id); await loadAccount(); })) : null)));
+  $("member-card").hidden = me.role === "client" || !!DEMO; $("practice-card").hidden = !owner || !!DEMO; $("support-card").hidden = !!DEMO; $("pr-name").value = me.practice;
+  if (!DEMO) { if (me.role !== "client") await loadMembership(); await loadSupport(); }
   $("security-card").hidden = !!DEMO; $("brand-card").hidden = !owner || !!DEMO; if (me.accent) $("br-colour").value = me.accent;
   const on = !!me.two_step, st = $("ts-status");
   st.className = "pill " + (on ? "ok" : "plain"); st.textContent = on ? "Two-step on" : "Password only";
@@ -1078,6 +1193,13 @@ $("b-delete").addEventListener("click", async (ev) => {
 });
 
 if (!DEMO && "serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("/sw.js").catch(() => { /* the app works without it */ });
+const told = new Set();
+window.addEventListener("error", (ev) => {              // tell the operator when the app itself breaks; once per message, never any page content
+  const message = String(ev.message || "").slice(0, 300);
+  if (DEMO || !message || told.has(message) || told.size > 5) return;
+  told.add(message);
+  fetch("/api/client-error", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, place: location.hash.slice(1, 40).replace(/^link-.*/, "link") }) }).catch(() => {});
+});
 window.addEventListener("hashchange", route);
 boot();
 </script>

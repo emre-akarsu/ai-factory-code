@@ -29,6 +29,9 @@ The owner, for each product. The first product on it is the AI accountant, used 
 - Where email is switched on, a new address must be confirmed by a mailed code, and a forgotten password can be reset by one.
 - A person can add a second sign-in step from an authenticator app, with one-use recovery codes.
 - The server can speak HTTPS itself, given a certificate.
+- A public website sits beside the product: home, pricing from the config, help, legal drafts marked as drafts, and a contact form.
+- A new practice gets a getting-started list that ticks itself, a trial that ends by becoming read-only, and a way to ask for a paid plan.
+- Anyone signed in can ask for support and see the reply. An operator, made by command and signed in with two steps, answers support and plan requests and sees practices only as counts.
 - A plan sets how many clients and documents a practice may hold.
 - The shell is switched on in the product config, and the config checker refuses a shell that is half on.
 
@@ -46,7 +49,7 @@ Proposed, owner to confirm: if the second product needs changes to more than a q
 ## Out of scope
 
 - Single sign-on and passkeys. Two-step sign-in with an authenticator app is in.
-- Taking payments. Plans are limits only; an operator changes a practice's plan with `scripts/admin.py`.
+- Taking payments. Plans are limits only; an operator approves a practice's request after arranging payment some other way.
 - Running a mail server. The shell sends through whichever SMTP server the config names.
 - Hosting, certificates from a public authority, backups on a schedule and monitoring. `deploy/` has untested starting files.
 - A security review by someone who did not write it.

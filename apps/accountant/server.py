@@ -10,6 +10,7 @@ lib/shell; the figures come from lib/books. Put it behind HTTPS and pass
 """
 import argparse
 import csv
+import re
 import hashlib
 import html
 import io
@@ -27,6 +28,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from lib import accounting as acc, books, scans  # noqa: E402
 from lib.shell import Refused, uploads, web  # noqa: E402
 import make_company  # noqa: E402
+sys.path.insert(0, str(HERE))
+import website  # noqa: E402
 
 PRODUCT = json.loads((ROOT / "products" / "ai-accountant" / "product.json").read_text())
 CFG = PRODUCT["shell"]
@@ -56,18 +59,47 @@ CREATE TABLE IF NOT EXISTS request_messages(id INTEGER PRIMARY KEY, request_id I
 CREATE TABLE IF NOT EXISTS request_links(token_hash TEXT PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, expires REAL NOT NULL);
 """
 TEMPLATES = json.loads((ROOT / "catalog" / "request_templates.json").read_text())["templates"]
-MANIFEST = json.dumps({"name": "Year-end pack", "short_name": "Year-end", "start_url": "/", "scope": "/", "display": "standalone", "background_color": "#f2f5f4", "theme_color": "#0b6b57",
+MANIFEST = json.dumps({"name": "Year-end pack", "short_name": "Year-end", "start_url": "/app", "scope": "/", "display": "standalone", "background_color": "#f2f5f4", "theme_color": "#0b6b57",
                        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]})
 ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0b6b57"/><path d="M136 150h240v40H136zm0 86h240v40H136zm0 86h150v40H136z" fill="#fff"/><path d="M330 326l36 36 66-74" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 WORKER = """const SHELL = "shell-v1";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
-  if (e.request.mode !== "navigate") return;                       // only the page itself; data always comes fresh from the server
-  e.respondWith(fetch(e.request).then((res) => { const copy = res.clone(); caches.open(SHELL).then((c) => c.put("/", copy)); return res; })
-    .catch(() => caches.match("/").then((hit) => hit || new Response("You are offline. Open the app again when you have a connection.", { headers: { "Content-Type": "text/plain" } }))));
+  if (e.request.mode !== "navigate" || new URL(e.request.url).pathname !== "/app") return;   // only the app's own page; data and the website always come fresh
+  e.respondWith(fetch(e.request).then((res) => { const copy = res.clone(); caches.open(SHELL).then((c) => c.put("/app", copy)); return res; })
+    .catch(() => caches.match("/app").then((hit) => hit || new Response("You are offline. Open the app again when you have a connection.", { headers: { "Content-Type": "text/plain" } }))));
 });
 """
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS support_tickets(id INTEGER PRIMARY KEY, org_id INTEGER, user_id INTEGER, email TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open', at REAL NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at REAL);
+CREATE TABLE IF NOT EXISTS plan_requests(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, plan TEXT NOT NULL, note TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', by_name TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS client_errors(id INTEGER PRIMARY KEY, at REAL NOT NULL, org_id INTEGER, message TEXT NOT NULL, place TEXT NOT NULL);
+"""
+SITE = PRODUCT["site"]
+PLAN_NAMES = {"trial": "Free trial", "practice": "Practice"}
+
+
+def open_for_changes(db, org_id):
+    """A trial that has run out can still be read and exported, but not added to."""
+    row = db.execute("SELECT plan, trial_ends FROM orgs WHERE id=?", (org_id,)).fetchone()
+    if row and row["plan"] == "trial" and row["trial_ends"] and time.time() > row["trial_ends"]:
+        raise Refused(402, "trial_ended", "The free trial has ended. Everything is still here to read and export. The practice owner can ask to move to a paid plan on the Account screen.")
+
+
+def add_ticket(db, cfg, org_id, user_id, email, name, subject, body):
+    subject, body = " ".join(str(subject or "").split())[:120], str(body or "").strip()[:4000]
+    if not subject or not body:
+        raise Refused(400, "bad_ticket", "Give a subject and a message.")
+    tid = db.execute("INSERT INTO support_tickets(org_id, user_id, email, name, subject, body, at) VALUES(?,?,?,?,?,?,?)", (org_id, user_id, email, name, subject, body, time.time())).lastrowid
+    if SITE.get("support_email"):
+        from lib.shell import mail
+        mail.send(db, cfg, SITE["support_email"], f"Support request {tid}: {subject}", f"From {name} <{email}>\n\n{body}")
+    return tid
+
+
 CLIENT_WORDS = {"accepted": "Received", "held": "With your accountant to check", "rejected": "Could not be used"}
 _cache, _cache_lock = {}, threading.Lock()
 
@@ -131,6 +163,7 @@ def plan(req):
 
 
 def create_company(req, b):
+    open_for_changes(req.db, req.session["org_id"])
     name = " ".join(str(b.get("name") or "").split())
     if not 1 <= len(name) <= 120:
         raise Refused(400, "bad_name", "Give the company's name, up to 120 characters.")
@@ -159,6 +192,7 @@ def create_company(req, b):
 
 def ingest(req, row, name, data):
     """Check and store one upload (a zip gives many). Returns one result per file."""
+    open_for_changes(req.db, req.session["org_id"])
     company, cid, now, results = as_company(row), row["id"], time.time(), []
     try:
         items = list(uploads.expand(name, data, CFG["uploads"]))
@@ -259,9 +293,155 @@ def report_html(pack, practice):
     return "".join(parts)
 
 
+def business_routes(app):
+    """The parts around the product: website, membership, onboarding, support and the operator's screen."""
+    cfg = app.cfg
+    plans = cfg["plans"]
+    html_page = lambda body, status=200: (status, body, {"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": website.CSP, "Cache-Control": "no-cache"})
+
+    for path, make in (("/", lambda: website.home(SITE, plans)), ("/pricing", lambda: website.pricing(SITE, plans)), ("/help", lambda: website.help_page(SITE)),
+                       ("/privacy", lambda: website.legal(SITE, "Privacy notice", "PRIVACY-NOTICE")), ("/terms", lambda: website.legal(SITE, "Terms of service", "TERMS")),
+                       ("/data-processing", lambda: website.legal(SITE, "Data processing terms", "DATA-PROCESSING")), ("/contact", lambda: website.contact(SITE))):
+        app.route("GET", re.escape(path), auth=False)(lambda req, make=make: html_page(make()))
+
+    @app.route("POST", "/contact", auth=False, form=True)
+    def contact(req):
+        from lib.shell import identity
+        v = {k: x[0] for k, x in urllib.parse.parse_qs(req.body.decode("utf-8", "replace")).items()}
+        if v.get("website"):                                   # a field people cannot see; only a script fills it
+            return html_page(website.contact(SITE, sent=True))
+        email, name = v.get("email", "").strip().lower(), " ".join(v.get("name", "").split())[:80]
+        try:
+            if not identity.EMAIL.fullmatch(email) or not name:
+                raise Refused(400, "bad_ticket", "Give your name and a valid email address.")
+            identity._throttle(req.db, cfg, "contact:" + req.ip, 5)
+            add_ticket(req.db, cfg, None, None, email, name, v.get("subject"), v.get("body"))
+        except Refused as why:
+            return html_page(website.contact(SITE, error=why.message, values=v), why.status)
+        return html_page(website.contact(SITE, sent=True))
+
+    # ---- membership
+    def membership(req):
+        org = req.session["org_id"]
+        row = req.db.execute("SELECT plan, trial_ends FROM orgs WHERE id=?", (org,)).fetchone()
+        asked = req.db.execute("SELECT plan, status, at FROM plan_requests WHERE org_id=? ORDER BY id DESC LIMIT 1", (org,)).fetchone()
+        left = None if row["plan"] != "trial" or not row["trial_ends"] else max(0, int((row["trial_ends"] - time.time() + 86399) // 86400))
+        return {"plan": row["plan"], "plan_name": PLAN_NAMES.get(row["plan"], row["plan"]), "days_left": left, "ended": left == 0,
+                "usage": {"clients": req.db.execute("SELECT COUNT(*) FROM companies WHERE org_id=?", (org,)).fetchone()[0],
+                          "documents": req.db.execute("SELECT COUNT(*) FROM documents d JOIN companies c ON c.id=d.company_id WHERE c.org_id=? AND d.status!='rejected'", (org,)).fetchone()[0]},
+                "limits": plans[row["plan"]], "request": dict(asked) if asked else None,
+                "plans": [{"id": k, "name": PLAN_NAMES.get(k, k), "clients": p["clients"], "documents_per_client": p["documents_per_client"], "price": (SITE.get("prices") or {}).get(k)} for k, p in plans.items() if k != "trial"]}
+
+    app.route("GET", "/api/membership")(membership)
+
+    @app.route("POST", "/api/membership/request", owner=True)
+    def membership_request(req):
+        b = req.json()
+        if b.get("plan") not in plans or b["plan"] in ("trial", req.session["plan"]):
+            raise Refused(400, "bad_plan", "Choose a plan you are not already on.")
+        if req.db.execute("SELECT 1 FROM plan_requests WHERE org_id=? AND status='pending'", (req.session["org_id"],)).fetchone():
+            raise Refused(409, "already_asked", "A request is already waiting for us to answer.")
+        req.db.execute("INSERT INTO plan_requests(org_id, plan, note, by_name, at) VALUES(?,?,?,?,?)", (req.session["org_id"], b["plan"], str(b.get("note") or "").strip()[:500], req.session["name"], time.time()))
+        req.log("plan_change_asked", {"plan": b["plan"]})
+        return 201, membership(req)
+
+    # ---- first steps for a new practice
+    @app.route("GET", "/api/onboarding")
+    def onboarding(req):
+        db, org = req.db, req.session["org_id"]
+        one = lambda sql, *a: db.execute(sql, a).fetchone()[0]
+        steps = [("client", "Add your first client", "Or load the sample company to look around.", "clients", one("SELECT COUNT(*) FROM companies WHERE org_id=?", org) > 0),
+                 ("documents", "Upload a client's documents", "Invoices, bills, bank statements. One zip is fine.", "upload", one("SELECT COUNT(*) FROM documents d JOIN companies c ON c.id=d.company_id WHERE c.org_id=? AND d.status='accepted'", org) > 0),
+                 ("review", "Read the checks and approve a step", "The Report screen has fourteen steps to approve or query.", "report", one("SELECT COUNT(*) FROM decisions d JOIN companies c ON c.id=d.company_id WHERE c.org_id=?", org) > 0),
+                 ("ask", "Ask the client for something", "Send a checklist or one question from the Checks screen.", "checks", one("SELECT COUNT(*) FROM requests r JOIN companies c ON c.id=r.company_id WHERE c.org_id=?", org) > 0),
+                 ("colleague", "Invite a colleague", "Create an invite code on the Account screen.", "account", one("SELECT COUNT(*) FROM users WHERE org_id=? AND role!='client'", org) > 1),
+                 ("two_step", "Turn on two-step sign-in", "It protects your clients' records if your password leaks.", "account", bool(req.session["totp_on"]))]
+        if not req.session["verified"]:
+            steps.insert(0, ("email", "Confirm your email address", "Type the code we emailed you.", "verify", False))
+        done = sum(s[4] for s in steps)
+        return {"hidden": bool(one("SELECT onboarding_hidden FROM orgs WHERE id=?", org)) or done == len(steps), "done": done, "total": len(steps),
+                "steps": [{"id": i, "title": t, "detail": d, "go": go, "done": bool(ok)} for i, t, d, go, ok in steps]}
+
+    @app.route("POST", "/api/onboarding/hide", owner=True)
+    def onboarding_hide(req):
+        req.db.execute("UPDATE orgs SET onboarding_hidden=1 WHERE id=?", (req.session["org_id"],))
+        return {"ok": True}
+
+    # ---- support
+    @app.route("GET", "/api/help", auth=False)
+    def help_items(req):
+        return {"items": website.HELP}
+
+    @app.route("POST", "/api/support", client=True)
+    def support_add(req):
+        b, s = req.json(), req.session
+        tid = add_ticket(req.db, cfg, s["org_id"], s["user_id"], s["email"], s["name"], b.get("subject"), b.get("body"))
+        req.log("support_asked", {"ticket": tid})
+        return 201, {"id": tid}
+
+    @app.route("GET", "/api/support", client=True)
+    def support_mine(req):
+        return {"tickets": [dict(r) for r in req.db.execute("SELECT id, subject, body, status, at, reply, replied_at FROM support_tickets WHERE user_id=? ORDER BY id DESC LIMIT 50", (req.session["user_id"],))]}
+
+    @app.route("POST", "/api/client-error", auth=False)
+    def client_error(req):
+        b = req.json()
+        req.db.execute("INSERT INTO client_errors(at, org_id, message, place) VALUES(?,?,?,?)", (time.time(), req.session["org_id"] if req.session else None, str(b.get("message") or "")[:300], str(b.get("place") or "")[:120]))
+        req.db.execute("DELETE FROM client_errors WHERE id <= (SELECT MAX(id) FROM client_errors) - 500")
+        return {"ok": True}
+
+    # ---- the operator's screen: counts and requests, never a practice's documents or figures
+    @app.route("GET", "/api/admin/overview", operator=True)
+    def overview(req):
+        db, now = req.db, time.time()
+        practices = [{"id": o["id"], "name": o["name"], "plan": PLAN_NAMES.get(o["plan"], o["plan"]),
+                      "trial_days_left": None if o["plan"] != "trial" or not o["trial_ends"] else max(0, int((o["trial_ends"] - now + 86399) // 86400)),
+                      "people": o["people"], "clients": o["clients"], "documents": o["documents"], "last_activity": o["last"]}
+                     for o in db.execute("SELECT o.*, (SELECT COUNT(*) FROM users u WHERE u.org_id=o.id AND u.role!='client') AS people, (SELECT COUNT(*) FROM companies c WHERE c.org_id=o.id) AS clients, "
+                                         "(SELECT COUNT(*) FROM documents d JOIN companies c ON c.id=d.company_id WHERE c.org_id=o.id) AS documents, (SELECT MAX(at) FROM audit a WHERE a.org_id=o.id) AS last FROM orgs o ORDER BY o.id DESC LIMIT 500")]
+        asks = [dict(r) for r in db.execute("SELECT p.id, o.name AS practice, p.plan, p.note, p.by_name, p.at FROM plan_requests p JOIN orgs o ON o.id=p.org_id WHERE p.status='pending' ORDER BY p.id")]
+        tickets = [dict(r) for r in db.execute("SELECT t.id, COALESCE(o.name, 'Website visitor') AS practice, t.email, t.name, t.subject, t.body, t.status, t.at, t.reply FROM support_tickets t LEFT JOIN orgs o ON o.id=t.org_id "
+                                               "ORDER BY (t.status!='open'), t.id DESC LIMIT 100")]
+        errors = [dict(r) for r in db.execute("SELECT at, message, place FROM client_errors ORDER BY id DESC LIMIT 20")]
+        return {"totals": {"practices": len(practices), "on_trial": sum(p["plan"] == "Free trial" for p in practices), "open_tickets": sum(t["status"] == "open" for t in tickets), "plan_requests": len(asks)},
+                "practices": practices, "plan_requests": asks, "tickets": tickets, "errors": errors}
+
+    @app.route("POST", r"/api/admin/plan-requests/(\d+)/(approve|decline)", operator=True)
+    def plan_decide(req):
+        from lib.shell import audit, mail
+        p = req.db.execute("SELECT * FROM plan_requests WHERE id=? AND status='pending'", (int(req.params[0]),)).fetchone()
+        if not p:
+            raise Refused(404, "not_found", "No such request waiting.")
+        approve = req.params[1] == "approve"
+        req.db.execute("UPDATE plan_requests SET status=? WHERE id=?", ("approved" if approve else "declined", p["id"]))
+        if approve:
+            req.db.execute("UPDATE orgs SET plan=?, trial_ends=NULL WHERE id=?", (p["plan"], p["org_id"]))
+        audit.log(req.db, p["org_id"], None, "plan_changed" if approve else "plan_change_declined", {"to": p["plan"], "by": "operator"})
+        for (email,) in req.db.execute("SELECT email FROM users WHERE org_id=? AND role='owner'", (p["org_id"],)).fetchall():
+            mail.send(req.db, cfg, email, "Your plan request", "Your practice is now on the " + PLAN_NAMES.get(p["plan"], p["plan"]) + " plan." if approve else "We could not change your plan. Reply to this email and we will explain.")
+        return {"ok": True}
+
+    @app.route("POST", r"/api/admin/tickets/(\d+)/(reply|close)", operator=True)
+    def ticket_act(req):
+        from lib.shell import mail
+        t = req.db.execute("SELECT * FROM support_tickets WHERE id=?", (int(req.params[0]),)).fetchone()
+        if not t:
+            raise Refused(404, "not_found", "No such support request.")
+        if req.params[1] == "close":
+            req.db.execute("UPDATE support_tickets SET status='closed' WHERE id=?", (t["id"],))
+            return {"ok": True}
+        text = str(req.json().get("text") or "").strip()[:4000]
+        if not text:
+            raise Refused(400, "bad_ticket", "Write the reply first.")
+        req.db.execute("UPDATE support_tickets SET reply=?, replied_at=?, status='answered' WHERE id=?", (text, time.time(), t["id"]))
+        mail.send(req.db, cfg, t["email"], "Re: " + t["subject"], text)
+        return {"ok": True}
+
+
 def make_app(db_path, secure_cookies=False, cfg=None):
     template = (HERE / "template.html").read_text()
-    app = web.App(db_path, cfg or CFG, SCHEMA, page=lambda nonce: template.replace("__NONCE__", nonce), secure_cookies=secure_cookies)
+    app = web.App(db_path, cfg or CFG, SCHEMA, page=lambda nonce: template.replace("__NONCE__", nonce), secure_cookies=secure_cookies, page_path="/app")
+    business_routes(app)
 
     def listing(req):
         rows = req.db.execute("SELECT c.*, (SELECT COUNT(*) FROM documents d WHERE d.company_id=c.id AND d.status='accepted') AS accepted, "
@@ -416,6 +596,7 @@ def make_app(db_path, secure_cookies=False, cfg=None):
     def request_add(req):
         row = company_row(req, req.params[0])
         b = req.json()
+        open_for_changes(req.db, req.session["org_id"])
         title, detail, due = " ".join(str(b.get("title") or "").split())[:120], str(b.get("detail") or "").strip()[:1000], str(b.get("due") or "")[:10] or None
         if not title:
             raise Refused(400, "bad_request", "Give the request a short title.")
@@ -439,6 +620,7 @@ def make_app(db_path, secure_cookies=False, cfg=None):
     def request_template(req):
         row = company_row(req, req.params[0])
         b = req.json()
+        open_for_changes(req.db, req.session["org_id"])
         chosen = next((t for t in TEMPLATES if t["id"] == b.get("template")), None)
         due = str(b.get("due") or "")[:10] or None
         if not chosen:

@@ -52,7 +52,7 @@ def run_case(case, files):
         path_db = pathlib.Path(tmp) / "case.db"
         cfg = {**server.CFG, "email": {**server.CFG["email"], "backend": "outbox"}} if "email" in setup else server.CFG
         app = server.make_app(path_db, cfg=cfg)
-        jar, saved = {}, {}
+        jar, saved, pages = {}, {}, {}
 
         def mailed(address):
             db = store.connect(path_db)
@@ -80,6 +80,7 @@ def run_case(case, files):
                 headers["X-Request"] = str(x_request)
             status, out, data = app.handle(method, path, headers, body, "10.0.0.1")
             parsed = json.loads(data) if out["Content-Type"] == "application/json" else None
+            pages[len(pages)] = None if parsed is not None else data.decode("utf-8", "replace")
             return status, out, parsed
 
         def join(who, email, password, name, practice=None, invite=None):
@@ -91,11 +92,18 @@ def run_case(case, files):
 
         for who, (email, password, name, practice) in PEOPLE.items():
             join(who, email, password, name, practice)
+        if "operator" in setup or "operator_without_two_step" in setup:      # what scripts/admin.py make-operator does, plus two-step sign-in
+            if "operator" in setup:
+                secret = call("bob", "POST", "/api/two-step/setup", b"{}")[2]["secret"]
+                assert call("bob", "POST", "/api/two-step/enable", json.dumps({"code": identity.totp_now(secret)}).encode())[0] == 200
+            db = store.connect(path_db); db.execute("UPDATE users SET operator=1 WHERE email='bob@example.com'"); db.close()
         if "sample" in setup:
             saved["client"] = call("amy", "POST", "/api/sample", b"{}")[2]["id"]
         if "staff" in setup:
             join("sam", "sam@example.com", "sam long passphrase", "Sam", invite=call("amy", "POST", "/api/invites", b"{}")[2]["code"])
-        statuses, bodies = [], {}
+        if "trial_over" in setup:
+            db = store.connect(path_db); db.execute("UPDATE orgs SET trial_ends=? WHERE name='Amy and Co'", (1.0,)); db.close()
+        statuses, bodies, texts = [], {}, {}
         for n, step in enumerate(case["input"]["steps"]):
             if "outbox" in step or "totp" in step:
                 value = mailed(step["outbox"]) if "outbox" in step else identity.totp_now(saved[step["totp"]])
@@ -106,7 +114,11 @@ def run_case(case, files):
             for key, value in saved.items():
                 path = path.replace("{" + key + "}", str(value))
             who = step["as"] if step["as"] in jar else None
-            if "file" in step:
+            if "form" in step:
+                import urllib.parse
+                status, _, parsed = call(who, step["method"], path, urllib.parse.urlencode(step["form"]).encode(), "application/x-www-form-urlencoded", None, False)
+                texts[str(n)] = pages[len(pages) - 1] or ""
+            elif "file" in step:
                 status, _, parsed = call(who, step["method"], path, payload(step["file"], files), "application/octet-stream", step["file"]["name"], step.get("csrf", True), step.get("cookie"),
                                          saved.get(step["x_request"]) if step.get("x_request") else None)
             else:
@@ -119,10 +131,12 @@ def run_case(case, files):
                     jar[step["becomes"]] = {"sid": out["Set-Cookie"].split(";")[0][4:], "csrf": parsed["csrf"]}
             statuses.append(status)
             bodies[str(n)] = parsed
+            texts.setdefault(str(n), pages[len(pages) - 1] or "")
             for key, field in step.get("save", {}).items():
                 saved[key] = dig(parsed, field)
         exp = case["expected"]
-        ok = statuses == exp["status"] and all(subset(want, bodies.get(n)) for n, want in exp.get("json", {}).items())
+        ok = statuses == exp["status"] and all(subset(want, bodies.get(n)) for n, want in exp.get("json", {}).items()) \
+            and all(w in texts.get(n, "") for n, wants in exp.get("contains", {}).items() for w in wants) and not any(w in texts.get(n, "") for n, wants in exp.get("lacks", {}).items() for w in wants)
         return case["id"], ok, statuses, {n: bodies.get(n) for n in exp.get("json", {})}
 
 

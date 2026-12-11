@@ -82,17 +82,19 @@ def https_and_mail():
         status, headers, data = app.handle("POST", "/api/signup", {"Content-Type": "application/json"}, json.dumps({"email": "pat@example.com", "password": "pat long passphrase", "name": "Pat", "practice": "Pat & Co"}).encode(), "x")
         me, sid = json.loads(data), headers["Set-Cookie"].split(";")[0]
         check("signup_waits_for_email_confirmation", status == 201 and me["verified"] is False)
-        code = got[0].split("code is: ")[1].split()[0] if got and "code is: " in got[0] else ""
-        check("confirmation_email_really_sent", len(code) == 8 and "To: pat@example.com" in got[0] and "From: no-reply@example.com" in got[0])
+        sent = next((g for g in got if "code is: " in g), "")
+        code = sent.split("code is: ")[1].split()[0] if sent else ""
+        check("confirmation_email_really_sent", len(code) == 8 and "To: pat@example.com" in sent and "From: no-reply@example.com" in sent)
+        check("welcome_email_sent_to_a_new_practice", any("Your practice account is ready" in g for g in got))
         raw = sqlite3.connect(tmp / "mail.db")
-        check("sent_codes_not_kept_in_the_outbox", raw.execute("SELECT sent, body FROM outbox").fetchall() == [(1, "")] and code not in str(raw.execute("SELECT * FROM codes").fetchall()))
+        check("sent_codes_not_kept_in_the_outbox", raw.execute("SELECT sent, body FROM outbox").fetchall() == [(1, ""), (1, "")] and code not in str(raw.execute("SELECT * FROM codes").fetchall()))
         status, _, data = app.handle("POST", "/api/verify", {"Content-Type": "application/json", "Cookie": sid, "X-CSRF": me["csrf"]}, json.dumps({"code": code}).encode(), "x")
         check("code_from_the_email_confirms_the_address", status == 200 and json.loads(data)["verified"] is True)
         sink.shutdown()
         down = {**cfg, "email": {**cfg["email"], "smtp": {"host": "127.0.0.1", "port": 1, "starttls": False}}}
         app = server.make_app(tmp / "down.db", cfg=down)
         status, _, _ = app.handle("POST", "/api/signup", {"Content-Type": "application/json"}, json.dumps({"email": "q@example.com", "password": "q long passphrase", "name": "Q", "practice": "Q"}).encode(), "x")
-        check("mail_server_down_does_not_break_signup", status == 201 and sqlite3.connect(tmp / "down.db").execute("SELECT sent FROM outbox").fetchall() == [(0,)])
+        check("mail_server_down_does_not_break_signup", status == 201 and sqlite3.connect(tmp / "down.db").execute("SELECT sent FROM outbox").fetchall() == [(0,), (0,)])
 
         # -- a database made before these features gets the new columns
         old = sqlite3.connect(tmp / "old.db")
@@ -122,7 +124,7 @@ def main():
         dump = "\n".join(str(r) for t in ("users", "sessions", "invites") for r in raw.execute(f"SELECT * FROM {t}"))
         check("password_not_stored", "kim long passphrase" not in dump)
         check("session_token_not_stored", sid[4:] not in dump)
-        status, page_headers, page = app.handle("GET", "/", {}, b"", "1.1.1.1")
+        status, page_headers, page = app.handle("GET", "/app", {}, b"", "1.1.1.1")
         csp = page_headers.get("Content-Security-Policy", "")
         check("page_policy_blocks_other_scripts", "script-src 'nonce-" in csp and "unsafe-eval" not in csp and "default-src 'none'" in csp and "frame-ancestors 'none'" in csp)
         check("page_nonce_matches", csp.split("'nonce-")[1].split("'")[0] in page.decode() and "__NONCE__" not in page.decode())

@@ -27,6 +27,8 @@ def main():
     p = sub.add_parser("set-plan"); p.add_argument("--practice", required=True); p.add_argument("--plan", required=True, choices=sorted(PLANS))
     p = sub.add_parser("reset-code"); p.add_argument("--email", required=True)
     p = sub.add_parser("backup"); p.add_argument("--out", required=True)
+    p = sub.add_parser("make-operator"); p.add_argument("--email", required=True)
+    p = sub.add_parser("daily"); p.add_argument("--backups", required=True, help="folder for dated backups; the newest 14 are kept"); p.add_argument("--email", choices=["outbox", "smtp"])
     p = sub.add_parser("send-reminders"); p.add_argument("--email", choices=["outbox", "smtp"], help="override the email setting in product.json")
     args = parser.parse_args()
     if not pathlib.Path(args.db).exists():
@@ -55,6 +57,31 @@ def main():
         import server
         cfg = {**server.CFG, **({"email": {**server.CFG["email"], "backend": args.email}} if args.email else {})}
         print(f"step=send_reminders status=done emails={server.remind_due(db, cfg)} email={cfg['email']['backend']}")
+    elif args.command == "daily":                     # one command for a scheduler: reminders to clients, then a dated backup
+        import datetime
+        sys.path.insert(0, str(ROOT / "apps" / "accountant"))
+        import server
+        cfg = {**server.CFG, **({"email": {**server.CFG["email"], "backend": args.email}} if args.email else {})}
+        reminders = server.remind_due(db, cfg)
+        folder = pathlib.Path(args.backups); folder.mkdir(parents=True, exist_ok=True)
+        out = folder / f"app-{datetime.date.today().isoformat()}.db"
+        target = sqlite3.connect(out)
+        with target:
+            db.backup(target)
+        ok = target.execute("PRAGMA integrity_check").fetchone()[0]
+        target.close()
+        old = sorted(folder.glob("app-*.db"))[:-14]
+        for path in old:
+            path.unlink()
+        print(f"step=daily status={'done' if ok == 'ok' else 'fail'} reminders={reminders} backup={out.name} integrity={ok} kept={len(list(folder.glob('app-*.db')))} removed={len(old)}")
+        return 0 if ok == "ok" else 1
+    elif args.command == "make-operator":             # the operator sees practices, plan requests and support, never a practice's documents
+        user = db.execute("SELECT id, org_id, totp_on FROM users WHERE email=?", (args.email.strip().lower(),)).fetchone()
+        if not user:
+            print("step=make_operator status=fail reason=no_such_account"); return 1
+        db.execute("UPDATE users SET operator=1 WHERE id=?", (user["id"],))
+        audit.log(db, user["org_id"], user["id"], "made_operator", {"by": "command line"})
+        print(f"step=make_operator status=done two_step_on={bool(user['totp_on'])} note=\"the operator screen opens only with two-step sign-in on\"")
     elif args.command == "backup":
         target = sqlite3.connect(args.out)
         with target:

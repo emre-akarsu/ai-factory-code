@@ -70,7 +70,7 @@ python3 scripts/run_tools_baseline.py --goal-dir goals/ai-accountant-e2e   # whi
 Sign in, add a client company, upload its documents, read the checks, review and approve the year-end pack, download the report.
 
 ```bash
-python3 apps/accountant/server.py                 # http://127.0.0.1:8300
+python3 apps/accountant/server.py                 # website at http://127.0.0.1:8300, product at /app
 python3 apps/accountant/server.py --host 0.0.0.0  # open it from a phone on the same network
 python3 scripts/make_company.py --out /tmp/harbour-lane   # the sample company's 340 files, as folders and one zip
 python3 scripts/test_all.py                        # every check, in parallel
@@ -82,6 +82,7 @@ python3 scripts/test_all.py                        # every check, in parallel
 - VAT-registered companies: standard scheme only. Returns are not prepared or filed.
 - Sign-in: email confirmation and password reset when `shell.email` is switched on, two-step sign-in with an authenticator app, HTTPS with `--cert` and `--key`.
 - Clients of a practice get their own side: requests and checklists, threads, uploads, approval of the accounts, and links that need no sign-in. The same app works on a phone, installs to the home screen, and uses a side bar on wide screens.
+- The public website is at `/` (home, pricing, help, legal drafts, contact) and the product at `/app`. A new practice gets a 30-day trial, a getting-started list, help and a support form; the operator's screen answers support and plan requests.
 - `scripts/admin.py` is the operator's tool: change a practice's plan, issue a reset code, take a backup.
 - `deploy/` holds container files that have not been run. `docs/legal/` holds drafts that are not legal advice.
 - If `LLM_BASE_URL` and `LLM_MODEL` are set, a model is asked for the fields the patterns miss on a scanned invoice. This has only been tested against a stand-in server.

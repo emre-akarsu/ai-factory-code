@@ -51,6 +51,13 @@ def main():
         copy = sqlite3.connect(target)
         check("backup_is_whole", done.returncode == 0 and "integrity=ok" in done.stdout and copy.execute("SELECT COUNT(*) FROM companies").fetchone()[0] == 4
               and copy.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1)
+        for old in range(16):
+            (pathlib.Path(tmp) / "backups").mkdir(exist_ok=True); (pathlib.Path(tmp) / "backups" / f"app-2026-01-{old + 1:02d}.db").write_bytes(b"old")
+        done = run("daily", "--backups", str(pathlib.Path(tmp) / "backups"))
+        kept = sorted(p.name for p in (pathlib.Path(tmp) / "backups").glob("app-*.db"))
+        check("daily_job_backs_up_and_keeps_fourteen", done.returncode == 0 and "integrity=ok" in done.stdout and len(kept) == 14 and "app-2026-01-01.db" not in kept, done.stdout.strip()[:120])
+        made = run("make-operator", "--email", "op@example.com")
+        check("operator_made_by_command_only", made.returncode == 0 and sqlite3.connect(db).execute("SELECT operator FROM users").fetchone()[0] == 1 and run("make-operator", "--email", "nobody@example.com").returncode == 1)
         restored = server.make_app(target)
         check("backup_opens_as_a_working_database", restored.handle("POST", "/api/signin", {"Content-Type": "application/json"}, json.dumps({"email": "op@example.com", "password": "brand new passphrase"}).encode(), "x")[0] == 200)
     # -- reminders: every three days, five at most, and none once the client has answered

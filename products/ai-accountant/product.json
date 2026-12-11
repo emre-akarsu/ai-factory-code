@@ -82,7 +82,8 @@
   "plans": {
    "trial": {
     "clients": 3,
-    "documents_per_client": 3000
+    "documents_per_client": 3000,
+    "days": 30
    },
    "practice": {
     "clients": 200,
@@ -99,5 +100,12 @@
     "starttls": true
    }
   }
+ },
+ "site": {
+  "product_name": "Year-end pack",
+  "prices": {
+   "practice": null
+  },
+  "support_email": null
  }
 }

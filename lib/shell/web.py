@@ -51,17 +51,17 @@ class Server(ThreadingHTTPServer):
 
 
 class App:
-    def __init__(self, db_path, cfg, schema="", page=None, secure_cookies=False):
-        self.db_path, self.cfg, self.page, self.secure = str(db_path), cfg, page, secure_cookies
+    def __init__(self, db_path, cfg, schema="", page=None, secure_cookies=False, page_path="/"):
+        self.db_path, self.cfg, self.page, self.secure, self.page_path = str(db_path), cfg, page, secure_cookies, page_path
         self.routes, self.hits, self.lock = [], collections.defaultdict(collections.deque), threading.Lock()
         self.max_body = cfg.get("uploads", {}).get("max_zip_mb", 30) * 1024 * 1024
         store.migrate(self.db_path, schema)
         _identity_routes(self)
 
-    def route(self, method, pattern, auth=True, owner=False, client=False):
+    def route(self, method, pattern, auth=True, owner=False, client=False, operator=False, form=False):
         """client=True opens the route to outside people (role "client"). Everything else is for the practice's own staff."""
         def add(fn):
-            self.routes.append((method, re.compile(pattern + r"\Z"), fn, auth, owner, client))
+            self.routes.append((method, re.compile(pattern + r"\Z"), fn, auth, owner, client, operator, form))
             return fn
         return add
 
@@ -91,13 +91,13 @@ class App:
         db = store.connect(self.db_path)
         try:
             req = Request(self, db, method, path, dict(urllib.parse.parse_qsl(parts.query)), headers, body, ip)
-            if method == "GET" and path in ("/", "/index.html") and self.page:
+            if method == "GET" and path == self.page_path and self.page:
                 nonce = secrets.token_urlsafe(16)
                 csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; "
                        "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
                 return 200, {**HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp}, self.page(nonce).encode()
             seen = False
-            for m, pattern, fn, auth, owner, client in self.routes:
+            for m, pattern, fn, auth, owner, client, operator, form in self.routes:
                 match = pattern.match(path)
                 if not match:
                     continue
@@ -108,7 +108,8 @@ class App:
                 cookie = SimpleCookie(headers.get("Cookie", ""))
                 req.token = cookie["sid"].value if "sid" in cookie else None
                 req.session = identity.session(db, req.token)
-                if method != "GET" and "json" not in headers.get("Content-Type", "") and "octet-stream" not in headers.get("Content-Type", ""):
+                kind = headers.get("Content-Type", "")
+                if method != "GET" and "json" not in kind and "octet-stream" not in kind and not (form and "x-www-form-urlencoded" in kind):
                     raise Refused(415, "bad_content_type", "Send JSON or a file.")
                 if auth:
                     if not req.session:
@@ -117,6 +118,8 @@ class App:
                         raise Refused(403, "bad_token", "This request did not come from the app. Reload and try again.")
                     if not req.session["verified"] and path not in OPEN_TO_UNVERIFIED:
                         raise Refused(403, "confirm_email", "Confirm your email address first.")
+                    if operator and not (req.session["operator"] and req.session["totp_on"]):
+                        raise Refused(403, "operator_only", "This is for the service's operator, signed in with two-step sign-in.")
                     if req.session["role"] == "client" and not client:
                         raise Refused(403, "staff_only", "This is for the practice's own staff.")
                     if owner and req.session["role"] != "owner":
@@ -200,7 +203,7 @@ def _identity_routes(app):
         s = req.session
         return {"email": s["email"], "name": s["name"], "role": s["role"], "practice": s["org_name"], "plan": s["plan"],
                 "csrf": s["csrf"], "limits": cfg.get("plans", {}).get(s["plan"], {}), "verified": bool(s["verified"]), "two_step": bool(s["totp_on"]),
-                "email_on": mail.on(cfg), "scope": s["scope_id"], "accent": s["accent"]}
+                "email_on": mail.on(cfg), "scope": s["scope_id"], "accent": s["accent"], "operator": bool(s["operator"]), "trial_ends": s["trial_ends"]}
 
     @app.route("GET", "/api/health", auth=False)
     def health(req):
@@ -290,6 +293,10 @@ def _identity_routes(app):
     def remove(req):
         identity.remove_member(req.db, req.session, int(req.params[0]))
         return {"ok": True}
+
+    @app.route("POST", "/api/practice", owner=True)
+    def rename(req):
+        return {"practice": identity.rename_org(req.db, req.session, req.json().get("name"))}
 
     @app.route("POST", "/api/practice/colour", owner=True)
     def colour(req):

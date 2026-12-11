@@ -189,7 +189,8 @@ def sign_up(db, cfg, email, password, name, practice=None, invite=None):
             org_id, role, scope_id = row["org_id"], row["role"], row["scope_id"]
         else:
             scope_id = None
-            org_id = db.execute("INSERT INTO orgs(name, created) VALUES(?,?)", (_clean(practice, 120, "practice_name"), now)).lastrowid
+            days = cfg.get("plans", {}).get("trial", {}).get("days")
+            org_id = db.execute("INSERT INTO orgs(name, created, trial_ends) VALUES(?,?,?)", (_clean(practice, 120, "practice_name"), now, now + days * 86400 if days else None)).lastrowid
             role = "owner"
         must_verify = mail.on(cfg) and cfg.get("email", {}).get("verify", True)
         user_id = db.execute("INSERT INTO users(email, name, pw, salt, org_id, role, created, verified, scope_id) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -201,6 +202,9 @@ def sign_up(db, cfg, email, password, name, practice=None, invite=None):
         db.execute("ROLLBACK")
         raise
     audit.log(db, org_id, user_id, "account_created", {"role": role, "invited": bool(invite)})
+    if not invite:
+        mail.send(db, cfg, email, "Welcome", f"Hello {name},\n\nYour practice account is ready. Three things to do first:\n1. Add a client, or load the sample company.\n2. Upload their documents.\n"
+                  "3. Read the checks and approve the pack.\n\nThe Account screen has help, and a form that reaches us.")
     if must_verify:
         send_verification(db, cfg, user_id, email)
     return user_id
@@ -239,7 +243,7 @@ def sign_in(db, cfg, email, password, code=None):
 def session(db, token):
     if not token:
         return None
-    row = db.execute("SELECT s.csrf, s.expires, u.id AS user_id, u.email, u.name, u.role, u.org_id, u.verified, u.totp_on, u.scope_id, o.name AS org_name, o.plan, o.accent "
+    row = db.execute("SELECT s.csrf, s.expires, u.id AS user_id, u.email, u.name, u.role, u.org_id, u.verified, u.totp_on, u.scope_id, u.operator, o.name AS org_name, o.plan, o.accent, o.trial_ends "
                      "FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=u.org_id WHERE s.token_hash=?",
                      (_digest(token),)).fetchone()
     if not row or row["expires"] < time.time():
@@ -254,6 +258,13 @@ def sign_out(db, token):
 def check_password(db, user_id, password):
     user = db.execute("SELECT pw, salt FROM users WHERE id=?", (user_id,)).fetchone()
     return bool(user) and hmac.compare_digest(hash_password(str(password or "")[:200], user["salt"]), user["pw"])
+
+
+def rename_org(db, sess, name):
+    name = _clean(name, 120, "practice_name")
+    db.execute("UPDATE orgs SET name=? WHERE id=?", (name, sess["org_id"]))
+    audit.log(db, sess["org_id"], sess["user_id"], "practice_renamed", {"name": name})
+    return name
 
 
 def _luminance(hex_colour):

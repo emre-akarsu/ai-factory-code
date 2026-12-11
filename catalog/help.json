@@ -1,0 +1,17 @@
+{
+ "schema": 1,
+ "note": "Help shown on the website and inside the app. 'for' is practice, client or both.",
+ "items": [
+  {"for": "practice", "q": "What does it do?", "a": "You add a client company and upload its year's documents. It posts them to a ledger with fixed rules, makes the year-end adjustments, and shows a draft pack: profit and loss, Corporation Tax, balance sheet, filing dates, and a list of questions. A person at your practice approves each step."},
+  {"for": "practice", "q": "Which files can I upload?", "a": "Invoices and bills as UBL XML, or as PDFs and photos. Bank statements, a payroll summary and opening balances as CSV. Or one zip of everything. PDFs and photos are read by patterns and OCR and wait for you to check each one, unless the PDF carries its own data."},
+  {"for": "practice", "q": "What does it not cover?", "a": "It does not file anything. VAT is the standard scheme only and returns are not prepared. No losses, reliefs, stock, loans, hire purchase or foreign currency. Payroll is taken from your summary, not calculated. The rules have not been reviewed by a qualified accountant, so you must review every figure."},
+  {"for": "practice", "q": "How do I get documents from a client?", "a": "On the Checks screen, create a sign-in code for the client, or make a link for one request that needs no sign-in. Send a ready-made checklist or your own questions. The client answers and uploads from a phone or a computer."},
+  {"for": "practice", "q": "Who can see my clients' data?", "a": "Only people in your practice, and each client for their own company. Every sign-in, upload, decision and download is written to an activity record that the practice owner can read."},
+  {"for": "practice", "q": "How do plans work?", "a": "A new practice starts on a free trial with a small number of clients. When the trial ends you can still read and export everything, but not add to it. The owner asks to move to a paid plan on the Account screen."},
+  {"for": "both", "q": "I forgot my password", "a": "On the sign-in screen choose Forgot your password. If email is set up, a code is sent to you. If not, ask your accountant or the operator for a reset code."},
+  {"for": "both", "q": "How do I make my account safer?", "a": "On the Account screen turn on two-step sign-in. You add a key to an authenticator app and type its 6-digit code when you sign in. Keep the recovery codes somewhere safe."},
+  {"for": "client", "q": "What do I need to do?", "a": "Your home screen lists what your accountant is waiting for. Answer in words, attach a document, or both. You can also send any document at any time with Take a photo or Choose files."},
+  {"for": "client", "q": "What happens to a document I send?", "a": "It is checked, then listed under What you have sent. Received means it is in the books. With your accountant to check means a person is confirming what it says. Could not be used comes with the reason."},
+  {"for": "client", "q": "What does approving the accounts mean?", "a": "It records your name and the time against the figures shown. If a figure changes afterwards you are asked again. It does not file anything; your accountant does that."}
+ ]
+}

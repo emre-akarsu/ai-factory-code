@@ -5,8 +5,8 @@ import pathlib
 
 NUMBER = (int, float)
 TOP = {"schema": int, "product": str, "goal": str, "version": int, "stage": str, "pattern": str,
-       "agent": dict, "model": dict, "evals": dict, "budget_usd": NUMBER, "infra": dict, "shell": dict}
-OPTIONAL_TOP = {"shell"}
+       "agent": dict, "model": dict, "evals": dict, "budget_usd": NUMBER, "infra": dict, "shell": dict, "site": dict}
+OPTIONAL_TOP = {"shell", "site"}
 SUB = {
     "agent": {"prompt": str, "skills": list, "tools": list},
     "model": {"route": dict, "temperature": NUMBER},

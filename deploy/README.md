@@ -18,6 +18,20 @@ The built-in web server is Python's standard one. It is fine for a pilot with a 
 - [ ] Have someone who did not write `lib/shell/` review it, or replace sign-in with a maintained open-source identity server.
 - [ ] Legal: see `docs/legal/`. Drafts only.
 
+## What is where
+
+- `/` is the public website: home, pricing, help, legal drafts, contact form. `/app` is the product.
+- Prices on the pricing page come from `site.prices` in `products/ai-accountant/product.json`. Until you set them the page says "Price to be set".
+- Set `site.support_email` to have new support requests emailed to you as well as listed on the operator's screen.
+
+## The operator
+
+One or more accounts can be made operators, by command only: `python3 scripts/admin.py --db /data/app.db make-operator --email you@example.com`. The operator's screen opens only with two-step sign-in on. It shows practices as counts, plan requests, support requests and errors the app reported. It cannot open a practice's documents or figures.
+
 ## Plans and payment
 
-Nothing takes payment. A practice starts on the trial plan (3 clients). When they have paid you by whatever route you choose, run `scripts/admin.py set-plan --practice "Name" --plan practice`.
+Nothing takes payment. A practice starts on a 30-day trial (3 clients). When the trial ends it can read and export but not add. The owner asks to change plan on the Account screen; you arrange payment however you choose, then approve the request on the operator's screen (or run `scripts/admin.py set-plan`).
+
+## Every day
+
+Run `python3 scripts/admin.py --db /data/app.db daily --backups /backups` from a scheduler. It emails clients about requests still open, takes a dated backup and keeps the newest fourteen. Copy the backups off the machine.

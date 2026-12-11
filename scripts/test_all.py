@@ -41,7 +41,8 @@ def main():
     port2 = free_port()
     product = subprocess.Popen([PY, "apps/accountant/server.py", "--port", str(port2), "--db", os.path.join(tmp, "app.db"), "--requests-per-minute", "100000"],
                                cwd=ROOT, stdout=subprocess.DEVNULL, stderr=open(os.path.join(tmp, "server.log"), "w"))
-    app = f"http://127.0.0.1:{port2}/"
+    root = f"http://127.0.0.1:{port2}"
+    app = root + "/app"                                     # the website is at /, the app at /app
     for _ in range(50):
         try:
             socket.create_connection(("127.0.0.1", port2), timeout=0.2).close()
@@ -61,14 +62,15 @@ def main():
     jobs = {  # name: (command, exit code that counts as right)
         "scans_pdf_photo_and_model_stand_in": ([PY, "scripts/test_scans.py"], 0),
         "operator_tool": ([PY, "scripts/test_admin.py"], 0),
+        "website_membership_support_operator": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--business", "--db", os.path.join(tmp, "app.db")], 0),
         "practice_wide_and_client_phone": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--client"], 0),
-        "product_security_screens": ([PY, "scripts/test_workflow_ui.py", "--url", f"http://127.0.0.1:{port3}/", "--security", "--db", mail_db], 0),
+        "product_security_screens": ([PY, "scripts/test_workflow_ui.py", "--url", f"http://127.0.0.1:{port3}/app", "--security", "--db", mail_db], 0),
         "books_documents_to_pack": ([PY, "scripts/test_books.py"], 0),
         "found_invoices": ([PY, "scripts/run_found_invoices.py"], 0),
         "shell_cases": ([PY, "scripts/run_shell_cases.py"], 0),
         "shell_inside": ([PY, "scripts/test_shell.py"], 0),
         "gate_product_shell_T0_waits_for_owner": ([PY, "scripts/check_stage.py", "--goal-dir", "goals/product-shell", "--stage", "T0"], 1),
-        "product_api_12_practices_at_once": ([PY, "scripts/test_product_api.py", "--url", app, "--practices", "12"], 0),
+        "product_api_12_practices_at_once": ([PY, "scripts/test_product_api.py", "--url", root, "--practices", "12"], 0),
         "product_workflow_in_browser": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--full"], 0),
         "product_ui_dark": ([PY, "scripts/test_workflow_ui.py", "--url", app, "--scheme", "dark"], 0),
         "product_demo_page": ([PY, "scripts/test_workflow_ui.py", "--demo", "apps/accountant/dist/index.html"], 0),
